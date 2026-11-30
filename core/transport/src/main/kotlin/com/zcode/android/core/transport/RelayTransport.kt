@@ -130,8 +130,11 @@ class RelayTransport(
          * in-state windows (connect 10 s + auth 2×15 s + the F-PAIRSTATUS desktop-
          * approval wait 60 s — an approval wait is USER-driven): the watchdog rescues
          * only the hang/cancellation classes that never resolve on their own.
+         * F-VC54-F: 90 s sat INSIDE the worst legit sum (10+15+15+60 = 100 s) — a
+         * user taking the full approval window could be force-reset mid-wait. 150 s
+         * keeps ≥50 s of headroom above the worst legitimate path.
          */
-        val authWatchdogTimeoutMs: Long = 90_000,
+        val authWatchdogTimeoutMs: Long = 150_000,
     )
 
     private val scope = externalScope ?: CoroutineScope(Dispatchers.IO)
