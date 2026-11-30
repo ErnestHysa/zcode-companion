@@ -14073,3 +14073,83 @@ verify all the work done against the actual state of the repo now… check it yo
 dont trust just the chekmarks or commit messages. check the actual landed body"). Roadmap
 disposition: **10/10 phases COMPLETE, 86/86 rows, DoD 8/8 — THE CAMPAIGN IS DONE.** NOTHING
 pushed — local commits only.
+
+---
+
+# vc54 FIELD ROUND — the pairing-wedge remediation (APPENDED 2026-11-30; discovery + roadmap + prior records untouched)
+
+> **Ernest's field report (S23, after updating to v1.4.0-vc54): "I couldn't pair my
+> device anymore — error is all I got."** Root cause found by EVIDENCE (desktop
+> logs, live relay probes, the official SPA's shipped code, the desktop asar, and a
+> purpose-built TLS release rig), not by assumption: **the desktop re-registers its
+> relay session whenever ZCode.app restarts or refreshes its QR; any credential
+> sealed from an older QR is then rejected by the relay itself with AUTH_FAILED
+> before the desktop is ever contacted** (the desktop log shows nothing — there is
+> nothing to log). The update was innocent: the vc51→vc54 upgrade path was
+> rig-proven healthy (Room 3→6 migrations, vault reuse, Connected). What turned the
+> rejection into "error is all I got" was the **dead-credential wedge**: FAILED
+> phase recorded NO error, the connection center offered only a doomed Retry, the
+> existing Re-pair strip was gated to DEGRADED+desktop-disconnected+old-seal inside
+> ReadyBody (could never render in this state), and unpair was buried at the bottom
+> of Settings.
+
+## R.1 — evidence chain (2026-11-29/30)
+
+- Desktop logs (~/.zcode/v2/logs, Nov 5–29): the ONLY mobile session all month is
+  the official WEB client (`d_SW21…`, `state-transition` events the Android app has
+  no code to emit — the app only sends `socket-close`). NO Companion pairing request
+  reached the desktop after Nov 22. Desktop 4.0.0 appeared on the CDN 2026-11-22
+  15:47 (installed desktop: 3.18.1 unchanged).
+- Live relay probes (read-only, random sids): `wss://zcode.z.ai/ws?mid=…` accepts
+  any handshake shape (no Origin/UA filtering); the auth frames + proof
+  construction are byte-identical between the app and the official SPA.
+- The published vc54 release on a TLS rig: pre-desktop pairing path HEALTHY
+  (validate/seal/TLS/auth); the live relay answered the unknown sid
+  `error AUTH_FAILED` + close 1006 (the app's own ring receipted both frames).
+- Release upgrade leg: vc51 (published) paired on the rig → vc54 over it → Room
+  migrated, vault reused, Connected. The happy path is healthy end-to-end in
+  release.
+
+## R.2 — the fixes (one finding ≥ one commit; every pin RED→GREEN)
+
+| Commit | Finding | Fix |
+| --- | --- | --- |
+| `55033453` | **F-VC54-A** the wedge | hub records EVERY connect failure (typed-guard preserved); `repairSuggested()` pure rule — the relay's own RE_PAIR verdict suggests repair at ANY phase/seal age (approval-TIMEOUT excluded); the strip hoists above the load Crossfade (renders on EMPTY); connection-center "Unpair and re-scan" remedy beside Retry |
+| `9df0c32f` | **F-VC54-G** | relay WRONG_PARAM → AUTH+RE_PAIR+typed DESKTOP_REJECTED_PAIRING (was INTERNAL/"Unexpected error (code)"; the official client classes it with AUTH_FAILED) |
+| `d5c8a69c` | **F-VC54-B** | a relay-rejected CREATED seal ROLLS BACK (vault.wipe) — no phantom "paired" credential behind a rejected link; ROTATED kept |
+| `45f35286` | **F-VC54-C** | the vault fails CLOSED as a value: SealOutcome.Unavailable / null loadSigner-loadDirectTokenSource (obtainAead's ISE used to escape the pairing port's try); hub records typed CREDENTIAL_UNREADABLE on the null-signer path |
+| `7ff02948` | **F-VC54-D** | refreshTasks releases bootstrapInFlight on ALL exits (a cancellation could strand the guard TRUE = cached tasks forever); +`b6bbdf85` mock arm `script.controlResponseDelayMs` |
+| `1877d42f` | **F-VC54-E** | the F-P38-A prune CHUNKED (900/call) — the single `NOT IN (:keepKeys)` threw "too many variables" on classic SQLite at >999 keys = whole-bootstrap outage |
+| `2949c35b` | **F-VC54-F** | the AUTHENTICATING watchdog 90s→150s (90 sat INSIDE the worst legit sum 10+15+15+60=100s) |
+| `e5925805` | **F-VC54-H** | the pairing VM mirrors the port's paired flow (Welcome/Connected only) — no stale "Paired with X" card after a Settings-unpair |
+
+## R.3 — the gate + the release-rig smoke
+
+- **Full-suite gate** (17 modules, `--continue`): 2,760 testcases / 3 failures /
+  0 errors = the documented pre-existing cluster (ConnectionHubWritePathTest U4,
+  RowActionsRouting stale-retry, TimelineCallbackWiring F27-B — stable in
+  isolation, pre-date the campaign). ZERO new names. +16 new pins green; every
+  module emitted test XML.
+- **The TLS release rig** (the round's capability unlock — debug-only rigs never
+  exercise release builds): local CA in the system trust store (PEM-only file; a
+  title line breaks Android's parser) + zygote apex bind, hosts
+  zcode.z.ai→127.0.0.1, `adb reverse tcp:443` → caffeinated TLS terminator → the
+  mock relay. The PUBLISHED-shape release binary speaks real
+  `wss://zcode.z.ai/ws` to the local mock.
+- **Rig smoke of the FIXED release** (sha256 `194d04e301dba0b7…`): leg 1 — a
+  wrong-sid pairing → the descriptive rejection face + **`pairing.rollback` →
+  `vault.wiped storeEmpty=true`** → relaunch lands on the PAIRING screen (the
+  wedge is dead); leg 2 — the correct link → full handshake → Connected →
+  bootstrapApplied → notify-setup (the happy path intact). Leg 3 (the
+  connection-center remedy live) is unit-pinned; the rollback prevents producing
+  the stored-rejection state from fresh pairing — receipt debt, noted.
+
+## R.4 — disposition
+
+All 8 fixes on `main`, committed locally as ErnestHysa, NOTHING pushed or
+published. Artifacts: `app/build/outputs/apk/release/app-release.apk` sha256
+`194d04e301dba0b7…` (6,333,130 B) + `app-debug.apk` `f1a0000053e5fd7d…` — Ernest
+installs the release APK (or the next published release once he orders it;
+publishing waits for his word). Desktop 4.0.0 EXISTS on the update CDN (not
+installed here) — the DELTA procedure applies before any next desktop-facing
+work. Rig recipes + gotchas in the memory file (pass0-vc54-pairing-remediation-state).
