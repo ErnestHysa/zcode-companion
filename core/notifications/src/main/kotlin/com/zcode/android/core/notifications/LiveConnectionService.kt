@@ -60,6 +60,7 @@ class LiveConnectionService : Service() {
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
     )
     private var statusJob: kotlinx.coroutines.Job? = null
+    private var timeoutJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -67,19 +68,24 @@ class LiveConnectionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // F-VC56-E: honor explicit stop action directly when invoked via service intent.
+        if (intent?.action == NotificationActions.ACTION_STOP_LIVE_CONNECTION) {
+            android.util.Log.i(TAG, "stop action received — stopping")
+            stopForegroundAndSelf()
+            return START_NOT_STICKY
+        }
         NotificationChannels.ensure(this)
         startForegroundCompat(currentStatus())
         observeStatus()
-        handler.removeCallbacks(timeoutRunnable)
-        // §24.5 (vc35 user feedback): the window is user-customizable; 0 = stay
-        // connected until the user turns the toggle off (no auto-timeout).
-        if (autoTimeoutMs > 0) handler.postDelayed(timeoutRunnable, autoTimeoutMs)
+        observeTimeout()
+        scheduleTimeout(autoTimeoutMs)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(timeoutRunnable)
         statusJob?.cancel()
+        timeoutJob?.cancel()
         serviceScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         _isRunning.value = false
         super.onDestroy()
@@ -89,6 +95,23 @@ class LiveConnectionService : Service() {
 
     private fun currentStatus(): LinkStatus =
         phaseSource?.value?.let(::statusFor) ?: LinkStatus.CONNECTED
+
+    private fun scheduleTimeout(delayMs: Long) {
+        handler.removeCallbacks(timeoutRunnable)
+        // §24.5 (vc35 user feedback): the window is user-customizable; 0 = stay
+        // connected until the user turns the toggle off (no auto-timeout).
+        if (delayMs > 0) handler.postDelayed(timeoutRunnable, delayMs)
+    }
+
+    private fun observeTimeout() {
+        timeoutJob?.cancel()
+        timeoutJob = serviceScope.launch {
+            _autoTimeoutMs
+                .drop(1)
+                .distinctUntilChanged()
+                .collect { ms -> scheduleTimeout(ms) }
+        }
+    }
 
     /** Re-post on the SAME id, and only when the user-visible status actually changes. */
     private fun observeStatus() {
@@ -104,9 +127,9 @@ class LiveConnectionService : Service() {
 
     private fun startForegroundCompat(status: LinkStatus) {
         val endpointLabel = endpointLabelProvider(this)
-        // The tap target is a convenience — the REQUIRED FGS notification posts
-        // even when no launcher activity class is registered (service-first start).
-        val pending = LAUNCHER_ACTIVITY?.let { activity ->
+        // The open-app target (used for Disconnected "Tap to retry", Reconnecting body tap,
+        // and the "Open app" action on Connected).
+        val openPending = LAUNCHER_ACTIVITY?.let { activity ->
             val tapIntent = Intent(this, activity).setFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
@@ -117,6 +140,18 @@ class LiveConnectionService : Service() {
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
             )
         }
+        // F-VC56-E: broadcast stop intent — safe on API 26..37 even if the service has
+        // already stopped (unlike PendingIntent.getService which can hit API 31+ BG start
+        // restrictions). NotificationActionReceiver stops LiveConnectionService and cancels
+        // NOTIFICATION_ID immediately, flipping Settings' liveConnection switch OFF live.
+        val stopIntent = Intent(NotificationActions.ACTION_STOP_LIVE_CONNECTION)
+            .setPackage(packageName)
+        val stopPending = android.app.PendingIntent.getBroadcast(
+            this,
+            STOP_REQUEST_CODE,
+            stopIntent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
         val (title, text) = when (status) {
             LinkStatus.CONNECTED ->
                 getString(R.string.fgs_connected_title, endpointLabel) to getString(R.string.fgs_connected_text)
@@ -127,16 +162,26 @@ class LiveConnectionService : Service() {
             LinkStatus.DISCONNECTED ->
                 getString(R.string.fgs_disconnected_title, endpointLabel) to getString(R.string.fgs_disconnected_text)
         }
-        val notification = NotificationCompat.Builder(this, NotificationChannels.LIVE_CONNECTION)
+        val builder = NotificationCompat.Builder(this, NotificationChannels.LIVE_CONNECTION)
             .setSmallIcon(com.zcode.android.core.notifications.R.drawable.ic_notif_shield)
             .setContentTitle(title)
             .setContentText(text)
-            .also { b -> pending?.let { b.setContentIntent(it) } }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .build()
+        // F-VC56-E: Connected copy literally promises "tap to disconnect" — tapping the
+        // notification body now actually stops the service, and every state also exposes
+        // an explicit "Turn off" action button so the user never has to hunt in Settings.
+        if (status == LinkStatus.CONNECTED) {
+            builder.setContentIntent(stopPending)
+            builder.addAction(0, getString(R.string.fgs_action_disconnect), stopPending)
+            openPending?.let { builder.addAction(0, getString(R.string.fgs_action_open), it) }
+        } else {
+            openPending?.let { builder.setContentIntent(it) }
+            builder.addAction(0, getString(R.string.fgs_action_disconnect), stopPending)
+        }
+        val notification = builder.build()
         // `specialUse` exists on API 34+ only; pre-34 the platform has no service
         // types to declare (0 = default). The manifest carries the type + subtype
         // property for the 34+ leg (§25.2 spike evidence lives in the phase gate).
@@ -156,12 +201,18 @@ class LiveConnectionService : Service() {
     companion object {
         const val NOTIFICATION_ID = 4201
         const val TAP_REQUEST_CODE = 4202
+        const val STOP_REQUEST_CODE = 4203
         const val AUTO_TIMEOUT_MS_DEFAULT = 30L * 60 * 1000
         private const val TAG = "LiveConnection"
 
-        /** §24.5 auto-timeout (default 30 min); test/ADR-evidence adjustable. */
-        @Volatile
-        var autoTimeoutMs: Long = AUTO_TIMEOUT_MS_DEFAULT
+        private val _autoTimeoutMs = kotlinx.coroutines.flow.MutableStateFlow(AUTO_TIMEOUT_MS_DEFAULT)
+
+        /** §24.5 auto-timeout (default 30 min); live-updates the running timer when changed. */
+        var autoTimeoutMs: Long
+            get() = _autoTimeoutMs.value
+            set(value) {
+                _autoTimeoutMs.value = value
+            }
 
         /** Notification label provider — the app wires the paired endpoint's name. */
         @Volatile

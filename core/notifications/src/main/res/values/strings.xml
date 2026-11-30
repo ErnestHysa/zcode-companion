@@ -29,6 +29,8 @@
     <string name="fgs_reconnecting_text">Live connection active — it resumes automatically</string>
     <string name="fgs_disconnected_title">Disconnected from %1$s</string>
     <string name="fgs_disconnected_text">Tap to retry</string>
+    <string name="fgs_action_disconnect">Turn off</string>
+    <string name="fgs_action_open">Open app</string>
     <string name="notif_group_summary_title">ZCode</string>
     <plurals name="notif_group_summary_text">
         <item quantity="one">%1$d active notification</item>

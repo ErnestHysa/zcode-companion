@@ -8,6 +8,9 @@ package com.zcode.android.core.notifications
 object NotificationActions {
     const val ACTION = "com.zcode.android.action.NOTIFICATION_DECISION"
 
+    /** F-VC56-E: tap-to-disconnect broadcast/service action for LiveConnectionService. */
+    const val ACTION_STOP_LIVE_CONNECTION = "com.zcode.android.action.STOP_LIVE_CONNECTION"
+
     const val EXTRA_INTERACTION_ID = "interactionId"
     const val EXTRA_OPTION_ID = "optionId"
     const val EXTRA_TASK_ID = "taskId"
