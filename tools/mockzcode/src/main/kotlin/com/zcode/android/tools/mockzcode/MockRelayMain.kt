@@ -322,6 +322,9 @@ fun main() {
     // MOCK_APPROVAL=1 arms one pending-approval tool row so the Approvals screen
     // renders live (B2.3/B2.4 geometry checks need a real interaction on-device).
     // RIG-P1: the id carries the generation nonce (two relay generations never collide).
+    if (System.getenv("MOCK_V2_AUTO_APPROVE_OAUTH") != null) {
+        mock.script.v2AutoApproveOAuth = true
+    }
     if (System.getenv("MOCK_APPROVAL") != null) {
         mock.setPendingApproval("Bash", nonceId("mock-approval-1", genNonce))
     }

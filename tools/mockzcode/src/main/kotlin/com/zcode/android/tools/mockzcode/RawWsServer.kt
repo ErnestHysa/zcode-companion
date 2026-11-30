@@ -45,6 +45,12 @@ class RawWsServer(private val port: Int) {
     val boundPort: Int get() = serverSocket?.localPort ?: -1
 
     fun start(router: (path: String, query: Map<String, String>, headers: Map<String, String>) -> Route) {
+        startWithBody { _, path, query, headers, _ -> router(path, query, headers) }
+    }
+
+    fun startWithBody(
+        router: (method: String, path: String, query: Map<String, String>, headers: Map<String, String>, body: String) -> Route,
+    ) {
         this.router = router
         serverSocket = ServerSocket(port)
         acceptThread.start()
@@ -54,7 +60,7 @@ class RawWsServer(private val port: Int) {
         runCatching { serverSocket?.close() }
     }
 
-    @Volatile private var router: ((String, Map<String, String>, Map<String, String>) -> Route)? = null
+    @Volatile private var router: ((String, String, Map<String, String>, Map<String, String>, String) -> Route)? = null
 
     private fun acceptLoop() {
         val ss = serverSocket ?: return
@@ -74,6 +80,7 @@ class RawWsServer(private val port: Int) {
         val requestLine = readLine(input) ?: return socket.close()
         val parts = requestLine.split(" ")
         if (parts.size < 2) return socket.close()
+        val method = parts[0].uppercase()
         val rawTarget = parts[1]
         val headers = mutableMapOf<String, String>()
         while (true) {
@@ -82,6 +89,8 @@ class RawWsServer(private val port: Int) {
             val idx = line.indexOf(':')
             if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
         }
+        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 1_048_576) ?: 0
+        val body = if (contentLength > 0) String(input.readNBytes(contentLength), Charsets.UTF_8) else ""
         val pathSplit = rawTarget.split("?", limit = 2)
         val path = pathSplit[0]
         val query = pathSplit.getOrNull(1)?.split("&")?.mapNotNull {
@@ -89,7 +98,7 @@ class RawWsServer(private val port: Int) {
             if (kv.size == 2) java.net.URLDecoder.decode(kv[0], "UTF-8") to java.net.URLDecoder.decode(kv[1], "UTF-8") else null
         }?.toMap() ?: emptyMap()
 
-        val route = router?.invoke(path, query, headers) ?: return socket.close()
+        val route = router?.invoke(method, path, query, headers, body) ?: return socket.close()
         when (route) {
             is Route.Http -> {
                 val out = socket.getOutputStream()

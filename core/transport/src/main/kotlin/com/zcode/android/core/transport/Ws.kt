@@ -60,21 +60,40 @@ interface Ws {
 
 data class WsClosed(val code: Int, val reason: String, val expected: Boolean)
 
-class OkHttpWsFactory : WsFactory {
-    override fun create(): Ws = OkHttpWs()
+/**
+ * F-VC55-F: typed WebSocket upgrade/connect failure surfaced immediately from
+ * [WebSocketListener.onFailure] instead of letting `open.await()` hang for the full
+ * connect timeout and discard the HTTP status code (e.g. 401 on expired V2 token).
+ */
+class WsConnectException(
+    val httpCode: Int?,
+    cause: Throwable,
+) : Exception(
+    "ws connect failed" + (httpCode?.let { " (HTTP $it)" } ?: "") + ": ${cause.message ?: cause.javaClass.simpleName}",
+    cause,
+)
+
+class OkHttpWsFactory(
+    private val sharedClient: OkHttpClient = defaultWsClient(),
+) : WsFactory {
+    override fun create(): Ws = OkHttpWs(sharedClient)
+
+    companion object {
+        fun defaultWsClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .pingInterval(20, TimeUnit.SECONDS) // NAT idle keepalive (§11.5)
+            .readTimeout(0, TimeUnit.MILLISECONDS) // WS idle is event-driven
+            .build()
+    }
 }
 
 fun interface WsFactory {
     fun create(): Ws
 }
 
-class OkHttpWs : Ws {
-
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS) // NAT idle keepalive (§11.5)
-        .readTimeout(0, TimeUnit.MILLISECONDS) // WS idle is event-driven
-        .build()
+class OkHttpWs(
+    private val client: OkHttpClient = OkHttpWsFactory.defaultWsClient(),
+) : Ws {
 
     private var webSocket: WebSocket? = null
     private val inbound = Channel<String>(capacity = 1_024)
@@ -129,6 +148,12 @@ class OkHttpWs : Ws {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                // F-VC55-F: fail an in-flight connect() IMMEDIATELY with the real HTTP code /
+                // exception instead of stranding open.await() until the 10 s timeout expires.
+                synchronized(this@OkHttpWs) {
+                    openSignal?.completeExceptionally(WsConnectException(response?.code, t))
+                    openSignal = null
+                }
                 // Abnormal closure — transport-classified upstream (§33).
                 inbound.close()
                 binaryInbound.close()

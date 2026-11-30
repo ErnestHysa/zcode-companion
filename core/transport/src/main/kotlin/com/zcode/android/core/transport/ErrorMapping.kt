@@ -542,6 +542,30 @@ object ErrorMapping {
         correlation = correlation,
     )
 
+    /** F-VC55-B: Relay V2 ZCode account JWT is missing, expired, or rejected (HTTP 401). */
+    fun accountSignInRequired(diagnostic: String, correlation: Correlation = Correlation()) = AppError(
+        category = ErrorCategory.AUTH,
+        userMessage = "Your ZCode account session expired — sign in again to reconnect",
+        messageKey = UserMessageKey.ACCOUNT_SIGN_IN_REQUIRED,
+        developerDiagnostic = diagnostic,
+        retryable = AppError.Retryable.NO,
+        recoverable = true,
+        autoRecovery = RecoveryAction.RE_PAIR,
+        correlation = correlation,
+    )
+
+    /** F-VC55-B: Relay V2 AUTH_FAILED — desktop belongs to another account or was unregistered. */
+    fun accountDeviceNotOwned(diagnostic: String, correlation: Correlation = Correlation()) = AppError(
+        category = ErrorCategory.AUTH,
+        userMessage = "This desktop isn't linked to your signed-in ZCode account — sign in with the same account as on your computer, or refresh the QR code",
+        messageKey = UserMessageKey.ACCOUNT_DEVICE_NOT_OWNED,
+        developerDiagnostic = diagnostic,
+        retryable = AppError.Retryable.NO,
+        recoverable = true,
+        autoRecovery = RecoveryAction.RE_PAIR,
+        correlation = correlation,
+    )
+
     fun internal(diagnostic: String, correlation: Correlation = Correlation()) = AppError(
         category = ErrorCategory.INTERNAL,
         userMessage = "Something went wrong on this device — restart the app and try again",

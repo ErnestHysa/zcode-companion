@@ -163,6 +163,12 @@ class RelayTransport(
 
     private var endpoint: EndpointDescriptor? = null
     private var signer: CredentialSigner? = null
+    /** F-VC55-B: Relay V2 short-lived WS2 token capability (injected by app layer; never JWT custody). */
+    @Volatile var v2TokenProvider: RelayTokenProvider? = null
+    /** F-VC55-B: Relay V2 automatic device re-bind capability (lost-target recovery). */
+    @Volatile var v2DeviceRebinder: RelayDeviceRebinder? = null
+    /** Callback invoked whenever [v2DeviceRebinder] switches the active desktop `deviceSid`. */
+    @Volatile var onDeviceRebound: ((ReboundDevice) -> Unit)? = null
     @Volatile private var ws: Ws? = null
     private val assembler = RelayFrameCodec.Assembler()
 
@@ -424,70 +430,148 @@ class RelayTransport(
         }
     }
 
-    private suspend fun establish() {
-        val endpoint = endpoint ?: error("connect() before endpoint")
-        val signer = signer ?: error("connect() before signer")
+    private suspend fun establish(rebindAttempted: Boolean = false) {
+        val currentEndpoint = endpoint ?: error("connect() before endpoint")
+        val isV2 = currentEndpoint.relayProtocolVersion == com.zcode.android.core.common.RelayProtocolVersion.V2
+        val signer = signer ?: if (isV2) CredentialSigner { _, _, _ -> "" } else error("connect() before signer")
         connectionCounter.incrementAndGet()
         val ctx = bound()
         resetWireStateForNewConnection(ctx)
         try {
-            // ---- WS connect (§11.5: 10 s connect timeout)
-            val wsUrl = buildWsUrl(endpoint)
-            ctx.info("relay.connect", "url=${wsUrl.substringBefore("?")} midAppended=${wsUrl.contains("mid=")}")
+            // ---- V2 token fetch (fresh short-lived token per socket; never logged — INV-3)
+            val v2Token: String? = if (isV2) {
+                val provider = v2TokenProvider
+                    ?: throw Failure(ErrorMapping.accountSignInRequired("V2 token provider not bound"))
+                try {
+                    provider.fetchToken()
+                } catch (e: TransportFailure) {
+                    throw Failure(e.error)
+                }
+            } else {
+                null
+            }
+
+            // ---- WS connect (§11.5: 10 s connect timeout; F-VC55-F: immediate fail on upgrade error)
+            val wsUrl = buildWsUrl(currentEndpoint, v2Token)
+            ctx.info(
+                "relay.connect",
+                "url=${wsUrl.substringBefore("?")} v=${currentEndpoint.relayProtocolVersion} midAppended=${wsUrl.contains("mid=")}",
+            )
             val socket = wsFactory.create()
-            socket.connect(wsUrl, config.connectTimeoutMs)
+            try {
+                socket.connect(wsUrl, config.connectTimeoutMs)
+            } catch (e: WsConnectException) {
+                if (e.httpCode == 401 || e.httpCode == 403) {
+                    throw Failure(
+                        if (isV2) ErrorMapping.accountSignInRequired("ws2 upgrade rejected (HTTP ${e.httpCode})")
+                        else ErrorMapping.relayError("AUTH_FAILED", "HTTP ${e.httpCode}"),
+                    )
+                }
+                throw Failure(transportLoss("ws connect failed: ${e.message?.take(100)}"))
+            }
             ws = socket
 
             // reader + parser + sender for THIS socket
             startIoLoops(socket)
 
-            // ---- terminal-role auth (§6.2; §11.5 auth timeout 15 s). Signals are
-            // registered BEFORE the triggering send so early frames cannot race us.
-            val deviceSid = endpoint.deviceSid ?: throw Failure(ErrorMapping.internal("relay endpoint needs deviceSid"))
-            val challengeSignal = CompletableDeferred<JsonObject>()
-            authSignal = challengeSignal
-            sendNow(
-                encodeJson.encodeToString(
-                    com.zcode.android.core.protocol.relay.AuthInit(
-                        role = "terminal",
-                        deviceSid = deviceSid,
-                        meta = com.zcode.android.core.protocol.relay.AuthMeta(
-                            platform = "android",
-                            version = endpoint.appVersion,
-                            name = endpoint.displayName,
+            // ---- terminal-role auth (§6.2 V1 / F-VC55-B V2; §11.5 auth timeout 15 s).
+            // Signals are registered BEFORE the triggering send so early frames cannot race us.
+            val deviceSid = currentEndpoint.deviceSid
+                ?: throw Failure(ErrorMapping.internal("relay endpoint needs deviceSid"))
+            val ack: JsonObject = try {
+                if (isV2) {
+                    // Relay V2 (Desktop 3.18.1+ / 4.0.0+): strict auth_init WITHOUT `role`,
+                    // Unix SECONDS `client_ts`, direct `auth_ack` (no auth_challenge/response).
+                    val ackSignal = CompletableDeferred<JsonObject>()
+                    authSignal = ackSignal
+                    sendNow(
+                        encodeJson.encodeToString(
+                            com.zcode.android.core.protocol.relay.AuthInitV2(
+                                deviceSid = deviceSid,
+                                meta = com.zcode.android.core.protocol.relay.AuthMeta(
+                                    platform = "android",
+                                    version = currentEndpoint.appVersion,
+                                    name = currentEndpoint.displayName,
+                                ),
+                                clientTs = clock() / 1_000L,
+                            ),
                         ),
-                        clientTs = clock(),
                     )
-                )
-            )
-            val challenge = withTimeoutOrNull(config.authTimeoutMs) { challengeSignal.await() }
-                ?: throw Failure(ErrorMapping.timeout("auth_challenge", config.authTimeoutMs))
-            if (challenge["type"]?.toString()?.contains("error") == true) throw authErrorFrom(challenge)
-            val nonce = (challenge["nonce"] as? JsonPrimitive)?.content
-                ?: throw Failure(ErrorMapping.protocolFault("auth_challenge without nonce"))
-            ctx.info("auth.challenge", "nonce len=${nonce.length}") // INV-3: length only
-            val proof = signer.proof(nonce, "terminal", deviceSid)
-            val ackSignal = CompletableDeferred<JsonObject>()
-            authSignal = ackSignal
-            sendNow(
-                encodeJson.encodeToString(
-                    com.zcode.android.core.protocol.relay.AuthResponse(deviceSid = deviceSid, proof = proof, clientTs = clock())
-                )
-            )
-            val ack = withTimeoutOrNull(config.authTimeoutMs) { ackSignal.await() }
-                ?: throw Failure(ErrorMapping.timeout("auth_ack", config.authTimeoutMs))
-            if ((ack["type"] as? JsonPrimitive)?.content == "error") throw authErrorFrom(ack)
+                    withTimeoutOrNull(config.authTimeoutMs) { ackSignal.await() }
+                        ?: throw Failure(ErrorMapping.timeout("auth_ack", config.authTimeoutMs))
+                } else {
+                    // Relay V1 (legacy desktop <= 3.17.x): auth_init(role="terminal") →
+                    // auth_challenge → HMAC auth_response → auth_ack.
+                    val challengeSignal = CompletableDeferred<JsonObject>()
+                    authSignal = challengeSignal
+                    sendNow(
+                        encodeJson.encodeToString(
+                            com.zcode.android.core.protocol.relay.AuthInit(
+                                role = "terminal",
+                                deviceSid = deviceSid,
+                                meta = com.zcode.android.core.protocol.relay.AuthMeta(
+                                    platform = "android",
+                                    version = currentEndpoint.appVersion,
+                                    name = currentEndpoint.displayName,
+                                ),
+                                clientTs = clock(),
+                            ),
+                        ),
+                    )
+                    val challenge = withTimeoutOrNull(config.authTimeoutMs) { challengeSignal.await() }
+                        ?: throw Failure(ErrorMapping.timeout("auth_challenge", config.authTimeoutMs))
+                    if ((challenge["type"] as? JsonPrimitive)?.content == "error") throw authErrorFrom(challenge, isV2 = false)
+                    val nonce = (challenge["nonce"] as? JsonPrimitive)?.content
+                        ?: throw Failure(ErrorMapping.protocolFault("auth_challenge without nonce"))
+                    ctx.info("auth.challenge", "nonce len=${nonce.length}") // INV-3: length only
+                    val proof = signer.proof(nonce, "terminal", deviceSid)
+                    val ackSignal = CompletableDeferred<JsonObject>()
+                    authSignal = ackSignal
+                    sendNow(
+                        encodeJson.encodeToString(
+                            com.zcode.android.core.protocol.relay.AuthResponse(
+                                deviceSid = deviceSid,
+                                proof = proof,
+                                clientTs = clock(),
+                            ),
+                        ),
+                    )
+                    withTimeoutOrNull(config.authTimeoutMs) { ackSignal.await() }
+                        ?: throw Failure(ErrorMapping.timeout("auth_ack", config.authTimeoutMs))
+                }
+            } finally {
+                // F-VC55-G: never leak a completed/abandoned handshake signal past auth.
+                authSignal = null
+            }
+
+            if ((ack["type"] as? JsonPrimitive)?.content == "error") {
+                val code = (ack["code"] as? JsonPrimitive)?.content ?: "AUTH_FAILED"
+                // F-VC55-B: V2 lost-target auto-rebind (`mxr.resolveLostTarget` parity) —
+                // when the desktop restarted and registered a new device_sid under the same
+                // account/device_mid, re-bind once automatically before failing.
+                if (isV2 && code == "AUTH_FAILED" && !rebindAttempted) {
+                    val rebound = tryRebindV2Device(currentEndpoint)
+                    if (rebound != null) {
+                        runCatching { socket.close(1000, "v2 rebind") }
+                        ws = null
+                        establish(rebindAttempted = true)
+                        return
+                    }
+                }
+                throw authErrorFrom(ack, isV2 = isV2)
+            }
+            if (isV2) {
+                val ackSid = (ack["device_sid"] as? JsonPrimitive)?.content
+                if (ackSid != null && ackSid != deviceSid) {
+                    throw Failure(ErrorMapping.protocolFault("v2 auth_ack device_sid mismatch"))
+                }
+            }
+
             val pairStatus = (ack["pair_status"] as? JsonPrimitive)?.content
             if (pairStatus != null && pairStatus != "matched") {
                 // F-PAIRSTATUS (field 2026-10-26, S918B on the real relay): the relay
-                // holds the device in pair_status "pending" until the DESKTOP approves
-                // the (re-)pairing — approval can need a human on the other side. The
-                // old poll only READ lastPairStatus for authTimeoutMs while NOTHING
-                // updated it (the pair_status_query heartbeat loop starts after auth):
-                // a structural deadlock — every re-pairing died AUTH_FAILED after
-                // exactly 15.000 s (the diagnostics signature). The poll now ASKS
-                // (pair_status_query every 1.5 s, the same frame the heartbeat uses)
-                // for up to 60 s, then fails with honest retryable copy.
+                // holds the device in pair_status "pending"/"waiting" until the DESKTOP
+                // matches/approves the pairing. Poll every 1.5 s up to pairStatusWaitMs.
                 val deadline = clock() + config.pairStatusWaitMs
                 var matched = false
                 var lastAsk = 0L
@@ -495,11 +579,7 @@ class RelayTransport(
                     if (lastPairStatus == "matched") { matched = true; break }
                     if (clock() - lastAsk >= 1_500) {
                         lastAsk = clock()
-                        sendNow(
-                            encodeJson.encodeToString(
-                                com.zcode.android.core.protocol.relay.PairStatusQuery(deviceSid = deviceSid, clientTs = clock())
-                            ),
-                        )
+                        sendNow(encodePairStatusQuery(isV2, deviceSid))
                     }
                     delay(50)
                 }
@@ -547,12 +627,13 @@ class RelayTransport(
             // endpoint descriptor arrives WITHOUT workspace fields on first pair;
             // without this write-back every subsequent call sends an empty workspace.
             applyDiscoveredWorkspace(bridgeInfo)
-            val hello = plane.helloAndInitialize(endpoint.id, endpoint.appVersion)
+            val activeEp = endpoint ?: currentEndpoint
+            val hello = plane.helloAndInitialize(activeEp.id, activeEp.appVersion)
             _capabilities.value = CapabilitySnapshot(
                 connectionId = hello.connectionId,
                 serverTimeMs = hello.serverTime,
                 host = hello.capabilities,
-                desktopAppVersion = endpoint.desktopAppVersion,
+                desktopAppVersion = activeEp.desktopAppVersion,
                 endpointKind = EndpointKind.RELAY_ZAI,
                 clientMode = hello.clientMode,
                 deliveryProfile = hello.deliveryProfile,
@@ -593,8 +674,36 @@ class RelayTransport(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw Failure(transportLoss("connect failed: ${e.javaClass.simpleName}"))
+            val failure = Failure(transportLoss("connect failed: ${e.javaClass.simpleName}"))
+            handleEstablishFailure(failure)
+            throw failure
         }
+    }
+
+    private suspend fun tryRebindV2Device(current: EndpointDescriptor): ReboundDevice? {
+        val currentSid = current.deviceSid ?: return null
+        val rebinder = v2DeviceRebinder ?: return null
+        val rebound = runCatching { rebinder.resolveOnlineDevice(currentSid, current.deviceMid) }.getOrNull()
+            ?: return null
+        if (rebound.deviceSid == currentSid || rebound.deviceSid.isBlank()) return null
+        bound().info("relay.v2.rebound", "oldSid=${currentSid.take(8)}… newSid=${rebound.deviceSid.take(8)}…")
+        endpoint = current.copy(
+            deviceSid = rebound.deviceSid,
+            displayName = rebound.desktopName?.takeIf { it.isNotBlank() } ?: current.displayName,
+            desktopAppVersion = rebound.desktopAppVersion?.takeIf { it.isNotBlank() } ?: current.desktopAppVersion,
+        )
+        runCatching { onDeviceRebound?.invoke(rebound) }
+        return rebound
+    }
+
+    private fun encodePairStatusQuery(isV2: Boolean, deviceSid: String): String = if (isV2) {
+        encodeJson.encodeToString(
+            com.zcode.android.core.protocol.relay.PairStatusQueryV2(clientTs = clock() / 1_000L),
+        )
+    } else {
+        encodeJson.encodeToString(
+            com.zcode.android.core.protocol.relay.PairStatusQuery(deviceSid = deviceSid, clientTs = clock()),
+        )
     }
 
     /**
@@ -641,8 +750,11 @@ class RelayTransport(
         publishState()
     }
 
-    private fun authErrorFrom(frame: JsonObject): Failure {
+    private fun authErrorFrom(frame: JsonObject, isV2: Boolean = false): Failure {
         val code = (frame["code"] as? JsonPrimitive)?.content ?: "AUTH_FAILED"
+        if (isV2 && code == "AUTH_FAILED") {
+            return Failure(ErrorMapping.accountDeviceNotOwned("relay v2 AUTH_FAILED"))
+        }
         return Failure(ErrorMapping.relayError(code, null))
     }
 
@@ -790,6 +902,16 @@ class RelayTransport(
                 // does not return inside the budget. Fast-degrade with copy instead
                 // of grinding "Reconnecting…" for the full 2 minutes.
                 if (e.error.developerDiagnostic.contains("desktop-disconnected")) {
+                    // F-VC55-B: on V2, if the desktop restarted with a new device_sid,
+                    // re-bind automatically before fast-degrading!
+                    val ep = endpoint
+                    if (ep != null && ep.relayProtocolVersion == com.zcode.android.core.common.RelayProtocolVersion.V2) {
+                        val rebound = tryRebindV2Device(ep)
+                        if (rebound != null) {
+                            consecutiveDesktopDisconnected = 0
+                            continue
+                        }
+                    }
                     consecutiveDesktopDisconnected++
                     if (consecutiveDesktopDisconnected >= DESKTOP_DISCONNECTED_DEGRADED_THRESHOLD) {
                         safeMachine(ConnectionStateMachine.ConnectionEvent.RECONNECT_BUDGET_EXHAUSTED)
@@ -991,10 +1113,13 @@ class RelayTransport(
     // ------------------------------------------------------------------ heartbeat
 
     private suspend fun heartbeatLoop() {
-        val endpoint = endpoint ?: return
-        val deviceSid = endpoint.deviceSid ?: return
+        val ep = endpoint ?: return
+        val deviceSid = ep.deviceSid ?: return
+        val isV2 = ep.relayProtocolVersion == com.zcode.android.core.common.RelayProtocolVersion.V2
+        // V2 official cadence is 5 s (vm=5000); V1 cadence is 10 s (config.heartbeatIntervalMs).
+        val intervalMs = if (isV2) minOf(config.heartbeatIntervalMs, 5_000L) else config.heartbeatIntervalMs
         while (currentCoroutineContext().isActive && !closedByUs && !kicked) {
-            delay(config.heartbeatIntervalMs)
+            delay(intervalMs)
             if (closedByUs || kicked) return
             if (clock() - lastHeartbeatAckAt > config.heartbeatWatchdogMs) {
                 onConnectionLost("heartbeat watchdog (no ack for ${config.heartbeatWatchdogMs}ms)")
@@ -1002,11 +1127,7 @@ class RelayTransport(
             }
             cHeartbeatsSent.incrementAndGet()
             bound().debug("heartbeat.send", "pair_status_query")
-            sendNow(
-                encodeJson.encodeToString(
-                    com.zcode.android.core.protocol.relay.PairStatusQuery(deviceSid = deviceSid, clientTs = clock())
-                )
-            )
+            sendNow(encodePairStatusQuery(isV2, deviceSid))
         }
     }
 
@@ -1227,16 +1348,23 @@ class RelayTransport(
                     } else false
                 }
                 if (completed) return
+                // F-VC55-G: ANY error frame received while the auth handshake is awaiting
+                // challenge/ack (WRONG_PARAM, DEVICE_OFFLINE, INTERNAL, AUTH_FAILED, KICKED)
+                // must complete authSignal immediately instead of hanging for 15 s and
+                // misreporting a timeout!
+                val pendingAuth = authSignal
+                if (pendingAuth != null && code != "KICKED") {
+                    pendingAuth.complete(obj)
+                    return
+                }
                 when (code) {
-                    "KICKED" -> onKicked()
+                    "KICKED" -> {
+                        pendingAuth?.complete(obj)
+                        onKicked()
+                    }
                     "AUTH_FAILED" -> {
-                        val signal = authSignal
-                        if (signal != null) {
-                            signal.complete(obj) // handshake surfaces AUTH
-                        } else {
-                            // No handshake pending (replay/diagnostics context): surface it.
-                            scope.launch { _appErrors.emit(ErrorMapping.relayError(code, null)) }
-                        }
+                        // No handshake pending (replay/diagnostics context): surface it.
+                        scope.launch { _appErrors.emit(ErrorMapping.relayError(code, null)) }
                     }
                     else -> scope.launch { _appErrors.emit(ErrorMapping.relayError(code, null)) }
                 }
@@ -1933,11 +2061,19 @@ class RelayTransport(
         )
     }
 
-    private fun buildWsUrl(endpoint: EndpointDescriptor): String {
-        // Q4 live finding: the relay requires ?mid=<desktop deviceMid> for terminal
-        // classification — appended exactly like the SPA does.
-        val mid = endpoint.deviceMid ?: return endpoint.wsUrl
-        return if (endpoint.wsUrl.contains("?")) "${endpoint.wsUrl}&mid=$mid" else "${endpoint.wsUrl}?mid=$mid"
+    private fun buildWsUrl(endpoint: EndpointDescriptor, v2Token: String? = null): String {
+        val params = ArrayList<String>(2)
+        if (!v2Token.isNullOrBlank()) {
+            params.add("token=${java.net.URLEncoder.encode(v2Token, "UTF-8")}")
+        }
+        // Q4 live finding: the relay uses ?mid=<desktop deviceMid> for terminal classification.
+        val mid = endpoint.deviceMid?.takeIf { it.isNotBlank() }
+        if (mid != null) {
+            params.add("mid=${java.net.URLEncoder.encode(mid, "UTF-8")}")
+        }
+        if (params.isEmpty()) return endpoint.wsUrl
+        val sep = if (endpoint.wsUrl.contains("?")) "&" else "?"
+        return endpoint.wsUrl + sep + params.joinToString("&")
     }
 
     /** AppError wrapper used inside the transport; surfaces at connect()/v4 boundaries. */

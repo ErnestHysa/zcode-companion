@@ -225,6 +225,20 @@ class MockZCode(
         /** F-VC54-D rig arm: delay (ms) before answering bootstrap-request (0 = off). */
         @Volatile var controlResponseDelayMs: Long = 0L
 
+        // ------------------------------------------------ Relay V2 script controls (F-VC55-B)
+        /** Expected ZCode account JWT for `/api/v1/remote/token` and `/api/v1/remote/device`. */
+        @Volatile var v2AccountJwt: String = "mock-v2-zcode-jwt-token-001"
+        /** Simulate expired/revoked account JWT (HTTP 401 on token/device endpoints). */
+        @Volatile var v2RejectAccountJwt: Boolean = false
+        /** Auto-approve OAuth polling flows immediately (on first poll) without visiting approve URL. */
+        @Volatile var v2AutoApproveOAuth: Boolean = false
+        /** Optional custom device list for `GET /api/v1/remote/device` (null = single online device for expectedSid). */
+        @Volatile var v2Devices: List<MockV2Device>? = null
+        /** Override expected sid for V2 auth_init (null = uses MockZCode.expectedSid). */
+        @Volatile var v2ExpectedSidOverride: String? = null
+        /** Optional scripted relay error code returned to auth_init (e.g. "WRONG_PARAM", "DEVICE_OFFLINE"). */
+        @Volatile var authInitErrorCode: String? = null
+
         /**
          * FIELD (2026-10-26, vc46 S918B, relay-4): the real relay answered an
          * in-flight control request with {"type":"error","code":"DEVICE_OFFLINE"} —
@@ -1057,6 +1071,245 @@ class MockZCode(
     /** Recent outbound logical envelopes — replayed when a bridge re-opens with recoveryId. */
     private val recentOutbound = ArrayDeque<String>()
 
+    data class MockV2Device(
+        val deviceSid: String,
+        val deviceMid: String,
+        val online: Boolean = true,
+        val createdAtSec: Long = System.currentTimeMillis() / 1_000L,
+        val name: String = "MockBook",
+        val platform: String = "darwin",
+        val version: String = "3.18.1",
+    )
+
+    private class OAuthMockFlow(
+        val flowId: String,
+        val pollToken: String,
+        val provider: String,
+        @Volatile var status: String = "pending",
+    )
+
+    private val v2OAuthFlows = java.util.concurrent.ConcurrentHashMap<String, OAuthMockFlow>()
+    private val v2RelayTokens = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Approve a pending mock OAuth flow programmatically (unit/rig tests). */
+    fun approveOAuthFlow(flowId: String) {
+        v2OAuthFlows[flowId]?.status = "ready"
+    }
+
+    /** Approve ALL pending mock OAuth flows programmatically. */
+    fun approveAllOAuthFlows() {
+        v2OAuthFlows.values.forEach { it.status = "ready" }
+    }
+
+    /** HTTP origin for unit tests (MockWebServer). */
+    val httpOrigin: String get() = server.url("").toString().trimEnd('/')
+
+    /** Relay V2 WebSocket URL for unit tests (MockWebServer). */
+    val ws2Url: String get() = server.url("/api/v1/remote/ws2").toString().replaceFirst("http://", "ws://")
+
+    private fun handleV2Http(
+        method: String,
+        path: String,
+        query: Map<String, String>,
+        headers: Map<String, String>,
+        body: String,
+        originForAuthorizeUrl: String,
+    ): Pair<Int, String>? {
+        val authHeader = headers.entries.firstOrNull { it.key.equals("authorization", ignoreCase = true) }?.value.orEmpty()
+        val bearer = if (authHeader.startsWith("Bearer ", ignoreCase = true)) authHeader.substring(7).trim() else ""
+        val nowSec = System.currentTimeMillis() / 1_000L
+
+        if (path == "/api/v1/oauth/cli/init" && method == "POST") {
+            if (bearer.isBlank()) return 401 to """{"code":401,"msg":"missing poll token"}"""
+            val reqJson = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            val provider = (reqJson?.get("provider") as? JsonPrimitive)?.content ?: "zai"
+            val flowId = UUID.randomUUID().toString().replace("-", "")
+            val flow = OAuthMockFlow(
+                flowId = flowId,
+                pollToken = bearer,
+                provider = provider,
+                status = if (script.v2AutoApproveOAuth) "ready" else "pending",
+            )
+            v2OAuthFlows[flowId] = flow
+            val approveUrl = "$originForAuthorizeUrl/mock-oauth-approve?flow_id=$flowId&state=mockstate"
+            val resp = buildJsonObject {
+                put("code", JsonPrimitive(0))
+                put("msg", JsonPrimitive(""))
+                put("data", buildJsonObject {
+                    put("flow_id", JsonPrimitive(flowId))
+                    put("poll_token", JsonPrimitive(bearer))
+                    put("authorize_url", JsonPrimitive(approveUrl))
+                    put("expires_at", JsonPrimitive(nowSec + 300))
+                    put("poll_interval_sec", JsonPrimitive(1))
+                    put("server_time", JsonPrimitive(nowSec))
+                })
+            }
+            return 200 to resp.toString()
+        }
+
+        if (path == "/mock-oauth-approve" && method == "GET") {
+            val flowId = query["flow_id"].orEmpty()
+            v2OAuthFlows[flowId]?.status = "ready"
+            return 200 to "<html><body>Authorized — you can return to ZCode Companion.</body></html>"
+        }
+
+        if (path.startsWith("/api/v1/oauth/cli/poll/") && method == "GET") {
+            val flowId = path.removePrefix("/api/v1/oauth/cli/poll/")
+            val flow = v2OAuthFlows[flowId] ?: return 404 to """{"code":404,"msg":"unknown flow"}"""
+            if (flow.pollToken != bearer) return 401 to """{"code":401,"msg":"bad poll token"}"""
+            val data = when (flow.status) {
+                "ready" -> buildJsonObject {
+                    put("status", JsonPrimitive("ready"))
+                    put("token", JsonPrimitive(script.v2AccountJwt))
+                    put("user", buildJsonObject {
+                        put("user_id", JsonPrimitive("mock-user-1"))
+                        put("name", JsonPrimitive("Ernest Mock"))
+                        put("email", JsonPrimitive("ernest@mock.local"))
+                    })
+                    put("zai", buildJsonObject { put("access_token", JsonPrimitive("mock-zai-access-token")) })
+                }
+                "failed" -> buildJsonObject { put("status", JsonPrimitive("failed")) }
+                else -> buildJsonObject { put("status", JsonPrimitive("pending")) }
+            }
+            return 200 to buildJsonObject {
+                put("code", JsonPrimitive(0))
+                put("msg", JsonPrimitive(""))
+                put("data", data)
+            }.toString()
+        }
+
+        if (path == "/api/v1/remote/token" && method == "POST") {
+            if (script.v2RejectAccountJwt || bearer != script.v2AccountJwt) {
+                return 401 to """{"code":401,"msg":"unauthorized"}"""
+            }
+            val raw22 = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                UUID.randomUUID().toString().toByteArray().copyOf(16),
+            )
+            v2RelayTokens.add(raw22)
+            return 200 to buildJsonObject {
+                put("code", JsonPrimitive(0))
+                put("msg", JsonPrimitive(""))
+                put("data", buildJsonObject {
+                    put("token", JsonPrimitive(raw22))
+                    put("expires_in", JsonPrimitive(300))
+                })
+            }.toString()
+        }
+
+        if (path == "/api/v1/remote/device" && method == "GET") {
+            if (script.v2RejectAccountJwt || bearer != script.v2AccountJwt) {
+                return 401 to """{"code":401,"msg":"unauthorized"}"""
+            }
+            val list = script.v2Devices ?: listOf(
+                MockV2Device(
+                    deviceSid = script.v2ExpectedSidOverride ?: expectedSid,
+                    deviceMid = desktopMid,
+                    online = true,
+                    createdAtSec = nowSec - 60,
+                    name = "MockBook",
+                    platform = "darwin",
+                    version = workspace.desktopAppVersion,
+                ),
+            )
+            val arr = JsonArray(list.map { d ->
+                buildJsonObject {
+                    put("device_sid", JsonPrimitive(d.deviceSid))
+                    put("device_mid", JsonPrimitive(d.deviceMid))
+                    put("online", JsonPrimitive(d.online))
+                    put("created_at", JsonPrimitive(d.createdAtSec))
+                    put("meta", buildJsonObject {
+                        put("name", JsonPrimitive(d.name))
+                        put("platform", JsonPrimitive(d.platform))
+                        put("version", JsonPrimitive(d.version))
+                    })
+                }
+            })
+            return 200 to buildJsonObject {
+                put("code", JsonPrimitive(0))
+                put("msg", JsonPrimitive(""))
+                put("data", arr)
+            }.toString()
+        }
+
+        return null
+    }
+
+    private fun routeV2(ws: okhttp3.WebSocket, obj: JsonObject) {
+        val nowSec = System.currentTimeMillis() / 1_000L
+        val clientTs = (obj["client_ts"] as? JsonPrimitive)?.content?.toLongOrNull()
+        if (clientTs != null && (clientTs < 0 || clientTs > 253_402_300_799L)) {
+            sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive("WRONG_PARAM"), "message" to JsonPrimitive("V2 client_ts must be unix seconds")))
+            return
+        }
+        when ((obj["type"] as? JsonPrimitive)?.content) {
+            "auth_init" -> {
+                if (obj.containsKey("role")) {
+                    sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive("WRONG_PARAM"), "message" to JsonPrimitive("V2 auth_init forbids role field")))
+                    return
+                }
+                script.authInitErrorCode?.let { errCode ->
+                    sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive(errCode), "message" to JsonPrimitive("mock scripted error")))
+                    return
+                }
+                val sid = obj.str("device_sid")
+                val wantSid = script.v2ExpectedSidOverride ?: expectedSid
+                if (script.authScenario == AuthScenario.UNKNOWN_SID || sid != wantSid) {
+                    sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive("AUTH_FAILED"), "message" to JsonPrimitive("mock v2: device not owned")))
+                    scope.launch { events.emit(ServerEvent.AuthRejected("v2_not_owned")) }
+                    return
+                }
+                val prior = terminalSocket
+                if (prior != null && prior !== ws && script.kickFirstTerminalOnSecond) {
+                    runCatching {
+                        prior.send("""{"type":"error","code":"KICKED","message":""}""")
+                        prior.close(1000, "kicked by mock")
+                        scope.launch { events.emit(ServerEvent.TerminalKicked("second V2 terminal authenticated")) }
+                    }
+                }
+                terminalSocket = ws
+                conversationScopeRegistered = false
+                val initialStatus = script.initialPairStatus
+                pairStatus = initialStatus ?: "matched"
+                if (initialStatus != null && script.pairStatusMatchAfterMs >= 0) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(script.pairStatusMatchAfterMs)
+                        pairStatus = "matched"
+                    }
+                }
+                sendTo(
+                    ws,
+                    mapOf(
+                        "type" to JsonPrimitive("auth_ack"),
+                        "device_sid" to JsonPrimitive(sid),
+                        "terminal_sid" to JsonPrimitive("t_mock_v2"),
+                        "pair_status" to JsonPrimitive(pairStatus),
+                        "server_ts" to JsonPrimitive(nowSec),
+                    ),
+                )
+                scope.launch { events.emit(ServerEvent.AuthCompleted("terminal-v2")) }
+            }
+            "pair_status_query" -> {
+                if (obj.containsKey("device_sid")) {
+                    sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive("WRONG_PARAM"), "message" to JsonPrimitive("V2 pair_status_query forbids device_sid")))
+                    return
+                }
+                if (script.ackHeartbeats) {
+                    sendTo(
+                        ws,
+                        mapOf(
+                            "type" to JsonPrimitive("pair_status_ack"),
+                            "terminal_sid" to JsonPrimitive("t_mock_v2"),
+                            "pair_status" to JsonPrimitive(pairStatus),
+                            "server_ts" to JsonPrimitive(nowSec),
+                        ),
+                    )
+                }
+            }
+            "data" -> if (ws === terminalSocket) handleData(ws, obj) else Unit
+            else -> Unit
+        }
+    }
+
     private val dispatcher = object : mockwebserver3.Dispatcher() {
         override fun dispatch(request: mockwebserver3.RecordedRequest): mockwebserver3.MockResponse {
             if (script.rejectConnections) {
@@ -1065,6 +1318,30 @@ class MockZCode(
                 return mockwebserver3.MockResponse.Builder().code(503).build()
             }
             if (mode == Mode.DIRECT) return dispatchDirect(request)
+            val path = request.url.encodedPath
+            val query = request.url.queryParameterNames.associateWith { request.url.queryParameter(it).orEmpty() }
+            val headers = request.headers.toMultimap().mapValues { it.value.firstOrNull().orEmpty() }
+            val bodyStr = request.body?.utf8().orEmpty()
+            handleV2Http(request.method, path, query, headers, bodyStr, httpOrigin)?.let { (code, body) ->
+                val ct = if (path == "/mock-oauth-approve") "text/html; charset=utf-8" else "application/json"
+                return mockwebserver3.MockResponse.Builder()
+                    .code(code)
+                    .addHeader("Content-Type", ct)
+                    .body(body)
+                    .build()
+            }
+            if (path == "/api/v1/remote/ws2") {
+                val token = request.url.queryParameter("token").orEmpty()
+                if (token.isBlank() || token !in v2RelayTokens) {
+                    return mockwebserver3.MockResponse.Builder().code(401).body("""{"code":401,"msg":"invalid ws2 token"}""").build()
+                }
+                return mockwebserver3.MockResponse.Builder().webSocketUpgrade(object : okhttp3.WebSocketListener() {
+                    override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+                        routeV2(webSocket, obj)
+                    }
+                }).build()
+            }
             return mockwebserver3.MockResponse.Builder().webSocketUpgrade(object : okhttp3.WebSocketListener() {
                 override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                     val obj = try {
@@ -1221,15 +1498,42 @@ class MockZCode(
 
     fun startRaw(port: Int): String {
         val raw = RawWsServer(port)
-        raw.start(::rawRoute)
+        raw.startWithBody(::rawRouteWithBody)
         rawServer = raw
         return "ws://127.0.0.1:$port/ws"
     }
 
-    internal fun rawRoute(path: String, query: Map<String, String>, headers: Map<String, String>): RawWsServer.Route {
+    internal fun rawRoute(path: String, query: Map<String, String>, headers: Map<String, String>): RawWsServer.Route =
+        rawRouteWithBody("GET", path, query, headers, "")
+
+    internal fun rawRouteWithBody(
+        method: String,
+        path: String,
+        query: Map<String, String>,
+        headers: Map<String, String>,
+        body: String,
+    ): RawWsServer.Route {
         if (script.rejectConnections) return RawWsServer.Route.Http(503)
         if (mode == Mode.DIRECT) return rawRouteDirect(path, query, headers)
-        // RELAY: every request upgrades (same semantics as the MockWebServer dispatcher).
+        val hostHeader = headers["host"] ?: "127.0.0.1:${rawServer?.boundPort ?: 18100}"
+        val scheme = if (headers["x-forwarded-proto"] == "https" || hostHeader == "zcode.z.ai") "https" else "http"
+        handleV2Http(method, path, query, headers, body, "$scheme://$hostHeader")?.let { (code, respBody) ->
+            val ct = if (path == "/mock-oauth-approve") "text/html; charset=utf-8" else "application/json"
+            return RawWsServer.Route.Http(code, contentType = ct, body = respBody)
+        }
+        if (path == "/api/v1/remote/ws2") {
+            val token = query["token"].orEmpty()
+            if (token.isBlank() || token !in v2RelayTokens) {
+                return RawWsServer.Route.Http(401, contentType = "application/json", body = """{"code":401,"msg":"invalid ws2 token"}""")
+            }
+            return RawWsServer.Route.Upgrade(
+                onOpen = { },
+                onText = { ws, text ->
+                    runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()?.let { routeV2(ws, it) }
+                },
+            )
+        }
+        // RELAY V1: every other request upgrades (same semantics as the MockWebServer dispatcher).
         return RawWsServer.Route.Upgrade(
             onOpen = { },
             onText = { ws, text ->
@@ -1306,6 +1610,10 @@ class MockZCode(
     }
 
     private fun handleAuthInit(ws: okhttp3.WebSocket, obj: JsonObject) {
+        script.authInitErrorCode?.let { errCode ->
+            sendTo(ws, mapOf("type" to JsonPrimitive("error"), "code" to JsonPrimitive(errCode), "message" to JsonPrimitive("mock scripted error")))
+            return
+        }
         val role = obj.str("role")
         val sid = obj.str("device_sid")
         if (script.authScenario == AuthScenario.UNKNOWN_SID || sid != expectedSid) {

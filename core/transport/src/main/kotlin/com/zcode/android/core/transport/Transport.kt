@@ -120,6 +120,9 @@ data class EndpointDescriptor(
     /** Client identity sent in v4 clientHello (Q6 decision: mobileRemote default). */
     val clientKind: String = CLIENT_KIND_DEFAULT,
     val appVersion: String = "0.1.0-phase2",
+    /** Relay wire generation (V1 legacy `/ws` vs V2 account-backed `/api/v1/remote/ws2`). */
+    val relayProtocolVersion: com.zcode.android.core.common.RelayProtocolVersion =
+        com.zcode.android.core.common.RelayProtocolVersion.V1,
 ) {
     companion object {
         /** Q6 fallback (§46): declare the observed phone-client class. */
@@ -138,6 +141,31 @@ enum class EndpointKind { RELAY_ZAI, DIRECT_SERVER }
 fun interface CredentialSigner {
     /** proof = base64url(HMAC-SHA256(key=passHash, "${nonce}|${role}|${sid}")) — §7.6 exact. */
     fun proof(nonce: String, role: String, sid: String): String
+}
+
+/**
+ * F-VC55-B: Relay V2 short-lived WS token capability — fetches a fresh `/api/v1/remote/token`
+ * token before every WS2 connect/reconnect without ever exposing the long-lived ZCode JWT
+ * to the transport layer (INV-3/INV-10 custody/capability split).
+ */
+fun interface RelayTokenProvider {
+    suspend fun fetchToken(): String
+}
+
+/** Target desktop returned by [RelayDeviceRebinder] when the desktop restarted with a new sid. */
+data class ReboundDevice(
+    val deviceSid: String,
+    val desktopName: String?,
+    val desktopAppVersion: String?,
+)
+
+/**
+ * F-VC55-B: Relay V2 lost-target auto-rebind capability (`mxr.resolveLostTarget` parity).
+ * Queries `/api/v1/remote/device` when a paired desktop's `device_sid` is rejected or goes
+ * offline, returning an online replacement `device_sid` for the same `device_mid` if unique.
+ */
+fun interface RelayDeviceRebinder {
+    suspend fun resolveOnlineDevice(currentSid: String, deviceMid: String?): ReboundDevice?
 }
 
 /** Direct-endpoint token capability (§11.4; used by DirectTransport in Phase 10). */
