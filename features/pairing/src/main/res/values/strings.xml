@@ -67,4 +67,27 @@
     <string name="onboarding_automations_body">See schedules and the idle-time queue; pause, continue or cancel from here.</string>
     <string name="onboarding_usage_title">Usage and diagnostics</string>
     <string name="onboarding_usage_body">Track token usage per model, and export diagnostics if something breaks.</string>
+    <!-- F-VC55-B/C: Relay V2 ZCode account sign-in & online desktop picker -->
+    <string name="action_sign_in_account">Sign in with ZCode account</string>
+    <string name="action_choose_desktop">Choose online desktop</string>
+    <string name="action_sign_out">Sign out</string>
+    <string name="action_switch_account">Switch account</string>
+    <string name="welcome_signed_in_as">Signed in as %1$s</string>
+    <string name="account_signin_title">Sign in to ZCode</string>
+    <string name="account_signin_body">Desktop 3.18.1 and newer pair through your ZCode account. Choose the same region and account as on your computer.</string>
+    <string name="account_signin_for_desktop">Connecting to %1$s — sign in with the same ZCode account as on that computer.</string>
+    <string name="account_region_label">Account region</string>
+    <string name="account_region_global">Global (Z.ai)</string>
+    <string name="account_region_china">China (Z.ai)</string>
+    <string name="account_region_bigmodel">BigModel (CN)</string>
+    <string name="action_authorize_browser">Authorize in browser</string>
+    <string name="account_signin_waiting">Waiting for browser sign-in…</string>
+    <string name="account_signin_waiting_hint">Complete sign-in in your browser, then return to ZCode Companion — it will continue automatically.</string>
+    <string name="device_picker_title">Choose your computer</string>
+    <string name="device_picker_signed_in">Signed in as %1$s</string>
+    <string name="device_picker_loading">Loading your desktops…</string>
+    <string name="device_picker_empty">No desktops found on this account yet. Open ZCode Desktop → Remote Control on your computer, then tap Refresh — or scan its QR code.</string>
+    <string name="device_status_online">Online</string>
+    <string name="device_status_offline">Offline</string>
+    <string name="action_refresh_devices">Refresh</string>
 </resources>

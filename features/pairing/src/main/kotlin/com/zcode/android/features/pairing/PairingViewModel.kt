@@ -3,6 +3,7 @@ package com.zcode.android.features.pairing
 import com.zcode.android.features.pairing.flow.PairingFlow
 import com.zcode.android.features.pairing.port.PairingPort
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,28 +18,36 @@ class PairingViewModel(
     private val port: PairingPort,
     private val scope: CoroutineScope,
 ) {
-    private val _state = MutableStateFlow<PairingFlow.State>(PairingFlow.initial(port.pairedEndpoint.value))
+    private val _state = MutableStateFlow<PairingFlow.State>(
+        PairingFlow.initial(port.pairedEndpoint.value, port.signedInAccount.value),
+    )
     val state: StateFlow<PairingFlow.State> = _state
 
     init {
-        // F-VC54-H (field 2026-11-29): the pairing screen's state is a SNAPSHOT taken
-        // at VM construction — an unpair that happens OUTSIDE this flow (Settings'
-        // "Unpair this device", the hub's wipe paths) flipped the port's flow to null
-        // while the screen kept showing the stale "Paired with X" card (and its
-        // Connect button drove a port with no credential). Mirror the port flow into
-        // the machine for the RESUME-shaped states only — an in-flight pairing
-        // journey (Validating/SecuritySetup/Connecting) is never yanked.
-        scope.launch {
+        // F-VC54-H (field 2026-11-29): mirror the port's pairedEndpoint flow into the
+        // machine for RESUME-shaped states only — an in-flight pairing journey is never yanked.
+        // UNDISPATCHED attaches the StateFlow collector synchronously at construction so an
+        // immediate state mutation never races registration on another dispatcher.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             port.pairedEndpoint.collect { view ->
                 val current = _state.value
                 when {
                     view == null && current.link != null &&
                         (current is PairingFlow.State.Welcome || current is PairingFlow.State.Connected) ->
-                        _state.value = PairingFlow.reduce(current, PairingFlow.Event.UnpairConfirmed)
-                    // Also cover the stale-Connect resume card: UnpairConfirmed's
-                    // reduce target is Welcome(null) — exactly the honest state.
+                        _state.value = PairingFlow.State.Welcome(null, port.signedInAccount.value)
                     view != null && current is PairingFlow.State.Welcome && current.link == null ->
-                        _state.value = PairingFlow.State.Welcome(view)
+                        _state.value = current.copy(link = view)
+                }
+            }
+        }
+        // F-VC55-B: mirror signed-in ZCode account changes into Welcome (never yank in-flight).
+        if (port.signedInAccount !== PairingPort.EMPTY_ACCOUNT_FLOW) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                port.signedInAccount.collect { account ->
+                    val current = _state.value
+                    if (current is PairingFlow.State.Welcome && current.account != account) {
+                        _state.value = current.copy(account = account)
+                    }
                 }
             }
         }
@@ -46,12 +55,63 @@ class PairingViewModel(
 
     /** Link for the in-flight connect attempt (rides out of SecuritySetup). */
     private var pendingLink: PairingFlow.LinkView? = null
+    private var connectJob: Job? = null
+    private var signInJob: Job? = null
+    private var devicesJob: Job? = null
 
     fun dispatch(event: PairingFlow.Event) {
         when (event) {
             is PairingFlow.Event.QrDecoded -> {
-                _state.value = PairingFlow.reduce(_state.value, event)
+                // F-VC55-H: suppress duplicate camera frames while already validating/connecting.
+                val cur = _state.value
+                if (cur is PairingFlow.State.Validating || cur is PairingFlow.State.Connecting) return
+                _state.value = PairingFlow.reduce(cur, event)
                 validate(event.raw)
+            }
+            is PairingFlow.Event.StartBrowserSignIn -> {
+                val cur = _state.value as? PairingFlow.State.AccountSignIn ?: return
+                if (cur.waitingInBrowser) return
+                _state.value = PairingFlow.reduce(cur, event)
+                launchSignIn(cur)
+            }
+            is PairingFlow.Event.CancelBrowserSignIn -> {
+                signInJob?.cancel()
+                port.cancelAccountSignIn()
+                _state.value = PairingFlow.reduce(_state.value, event)
+            }
+            is PairingFlow.Event.CancelScan -> {
+                signInJob?.cancel()
+                port.cancelAccountSignIn()
+                devicesJob?.cancel()
+                _state.value = PairingFlow.reduce(_state.value, event)
+            }
+            is PairingFlow.Event.OpenDevicePicker -> {
+                val account = port.signedInAccount.value
+                if (account != null) {
+                    _state.value = PairingFlow.State.DevicePicker(account = account, loading = true)
+                    loadDevices(account.origin)
+                } else {
+                    _state.value = PairingFlow.State.AccountSignIn(pendingLink = null, origin = PairingFlow.DEFAULT_ORIGIN)
+                }
+            }
+            is PairingFlow.Event.RefreshDevices -> {
+                val picker = _state.value as? PairingFlow.State.DevicePicker ?: return
+                _state.value = PairingFlow.reduce(picker, event)
+                loadDevices(picker.account.origin)
+            }
+            is PairingFlow.Event.SelectRemoteDevice -> {
+                val picker = _state.value as? PairingFlow.State.DevicePicker ?: return
+                _state.value = PairingFlow.reduce(picker, event)
+                selectDevice(picker.account.origin, event.device)
+            }
+            is PairingFlow.Event.SignOutAccount -> {
+                signInJob?.cancel()
+                port.cancelAccountSignIn()
+                devicesJob?.cancel()
+                scope.launch {
+                    runCatching { port.signOutAccount() }
+                    _state.value = PairingFlow.reduce(_state.value, event)
+                }
             }
             is PairingFlow.Event.SecurityConfirmed -> {
                 val setup = _state.value as? PairingFlow.State.SecuritySetup ?: return
@@ -72,14 +132,11 @@ class PairingViewModel(
                 launchConnect { port.retry() }
             }
             is PairingFlow.Event.UnpairConfirmed -> {
+                signInJob?.cancel()
+                port.cancelAccountSignIn()
+                devicesJob?.cancel()
                 scope.launch {
                     port.unpair()
-                    // F-P2-B: reduce from the GENUINE current state — the old shape
-                    // fabricated a `Connected(pendingLink ?: fakeLink())` source state
-                    // (a manufactured link with zero relationship to any real pairing)
-                    // to feed the reducer. The reduce discards the source for this event
-                    // today, but the fabrication is the hazard class the row names; the
-                    // honest reduction needs no invented link at all.
                     _state.value = PairingFlow.reduce(_state.value, event)
                 }
             }
@@ -87,7 +144,71 @@ class PairingViewModel(
         }
     }
 
-    private var connectJob: Job? = null
+    private fun launchSignIn(signInState: PairingFlow.State.AccountSignIn) {
+        signInJob?.cancel()
+        signInJob = scope.launch {
+            when (
+                val outcome = runCatching {
+                    port.startAccountSignIn(signInState.origin, signInState.selectedRegion)
+                }.getOrElse { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    PairingPort.SignInOutcome.Failed(e.message ?: "Sign-in failed")
+                }
+            ) {
+                is PairingPort.SignInOutcome.SignedIn -> {
+                    dispatch(
+                        PairingFlow.Event.AccountSignInSucceeded(
+                            account = outcome.account,
+                            pendingLink = signInState.pendingLink,
+                            requireE7Consent = signInState.requireE7Consent,
+                            offerBiometricEnrollment = signInState.offerBiometricEnrollment,
+                        ),
+                    )
+                    if (signInState.pendingLink == null) {
+                        loadDevices(outcome.account.origin)
+                    }
+                }
+                is PairingPort.SignInOutcome.Failed ->
+                    dispatch(PairingFlow.Event.AccountSignInFailed(outcome.message))
+                PairingPort.SignInOutcome.Cancelled ->
+                    dispatch(PairingFlow.Event.CancelBrowserSignIn)
+            }
+        }
+    }
+
+    private fun loadDevices(origin: String) {
+        devicesJob?.cancel()
+        devicesJob = scope.launch {
+            when (
+                val res = runCatching { port.listRemoteDevices(origin) }.getOrElse { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    PairingPort.DeviceListOutcome.Failed(e.message ?: "Could not load desktops")
+                }
+            ) {
+                is PairingPort.DeviceListOutcome.Loaded ->
+                    dispatch(PairingFlow.Event.DevicesLoaded(res.devices))
+                PairingPort.DeviceListOutcome.AuthRequired ->
+                    dispatch(
+                        PairingFlow.Event.DevicesLoadFailed(
+                            message = "Your ZCode session expired — sign in again",
+                            authRequired = true,
+                        ),
+                    )
+                is PairingPort.DeviceListOutcome.Failed ->
+                    dispatch(PairingFlow.Event.DevicesLoadFailed(res.message, authRequired = false))
+            }
+        }
+    }
+
+    private fun selectDevice(origin: String, device: PairingFlow.RemoteDeviceView) {
+        scope.launch {
+            val v = runCatching { port.selectRemoteDevice(origin, device) }.getOrElse { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                PairingPort.Validation.Invalid("internal", e.message ?: "Could not select desktop")
+            }
+            handleValidationResult(v)
+        }
+    }
 
     private fun launchConnect(call: suspend () -> PairingPort.ConnectOutcome) {
         connectJob?.cancel()
@@ -115,28 +236,34 @@ class PairingViewModel(
 
     private fun validate(raw: String) {
         scope.launch {
-            when (val v = runCatching { port.validate(raw) }.getOrElse {
+            val v = runCatching { port.validate(raw) }.getOrElse {
                 android.util.Log.e("ZCODE-FLOW", "validate failed", it)
                 PairingPort.Validation.Invalid("internal", it.message ?: "validation failed")
-            }) {
-                is PairingPort.Validation.Ready -> {
-                    pendingLink = v.link
-                    dispatch(
-                        PairingFlow.Event.ValidationReady(
-                            link = v.link,
-                            stale = v.stale,
-                            compatAboveTested = v.compatAboveTested,
-                            requireE7Consent = v.requireE7Consent,
-                            offerBiometricEnrollment = v.offerBiometricEnrollment,
-                            maxTestedDesktop = v.maxTestedDesktop,
-                        ),
-                    )
-                }
-                is PairingPort.Validation.Invalid ->
-                    dispatch(PairingFlow.Event.ValidationRejected(v.reason, v.detail))
-                is PairingPort.Validation.CompatBlocked ->
-                    dispatch(PairingFlow.Event.ValidationCompatBlocked(v.version, v.detail, v.minSupported))
             }
+            handleValidationResult(v)
+        }
+    }
+
+    private fun handleValidationResult(v: PairingPort.Validation) {
+        when (v) {
+            is PairingPort.Validation.Ready -> {
+                pendingLink = v.link
+                dispatch(
+                    PairingFlow.Event.ValidationReady(
+                        link = v.link,
+                        stale = v.stale,
+                        compatAboveTested = v.compatAboveTested,
+                        requireE7Consent = v.requireE7Consent,
+                        offerBiometricEnrollment = v.offerBiometricEnrollment,
+                        maxTestedDesktop = v.maxTestedDesktop,
+                        needsAccountSignIn = v.needsAccountSignIn,
+                    ),
+                )
+            }
+            is PairingPort.Validation.Invalid ->
+                dispatch(PairingFlow.Event.ValidationRejected(v.reason, v.detail))
+            is PairingPort.Validation.CompatBlocked ->
+                dispatch(PairingFlow.Event.ValidationCompatBlocked(v.version, v.detail, v.minSupported))
         }
     }
 }

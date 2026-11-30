@@ -83,6 +83,10 @@ fun QrScanner(
     if (!hasPermission) return
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
     val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // F-VC55-H: single-shot decode guard so consecutive 30-60 fps camera frames never
+    // dispatch duplicate QrDecoded events before composition tears down the scanner.
+    val decodedOnce = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val bound = remember { java.util.concurrent.atomic.AtomicReference<QrCameraBinding?>(null) }
     DisposableEffect(Unit) {
         onDispose {
@@ -108,7 +112,15 @@ fun QrScanner(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                     analysis.setAnalyzer(analysisExecutor) { proxy ->
-                        decodeQr(proxy) { raw -> onDecoded(raw) }
+                        if (disposed.get() || decodedOnce.get()) {
+                            proxy.close()
+                            return@setAnalyzer
+                        }
+                        decodeQr(proxy) { raw ->
+                            if (!disposed.get() && decodedOnce.compareAndSet(false, true)) {
+                                mainExecutor.execute { onDecoded(raw) }
+                            }
+                        }
                     }
                     binding.unbindAll()
                     binding.bind(lifecycleOwner, preview, analysis)

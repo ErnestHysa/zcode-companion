@@ -19,7 +19,6 @@ import com.google.zxing.qrcode.QRCodeReader
  */
 object QrFrameDecoder {
 
-    private val reader = QRCodeReader()
     private val hints = mapOf(
         DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
         DecodeHintType.TRY_HARDER to true,
@@ -71,13 +70,13 @@ object QrFrameDecoder {
         decode(RGBLuminanceSource(width, height, pixels))
 
     private fun decode(source: LuminanceSource): String? {
+        // F-VC55-H: local QRCodeReader per call (the singleton reader was stateful / not thread-safe).
+        val reader = QRCodeReader()
         val bitmap = BinaryBitmap(HybridBinarizer(source))
         return try {
             reader.decode(bitmap, hints).text
         } catch (_: Exception) {
             null
-        } finally {
-            reader.reset()
         }
     }
 }

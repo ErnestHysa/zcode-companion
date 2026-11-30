@@ -2,19 +2,27 @@ package com.zcode.android.features.pairing.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,6 +60,8 @@ fun PairingHost(vm: PairingViewModel, scannerContent: @Composable (() -> Unit)?)
             is PairingFlow.State.StaleWarning -> StaleScreen(s, vm)
             is PairingFlow.State.CompatBlocked -> CompatBlockedScreen(s, vm)
             is PairingFlow.State.CompatAboveTested -> CompatAboveScreen(s, vm)
+            is PairingFlow.State.AccountSignIn -> AccountSignInScreen(s, vm)
+            is PairingFlow.State.DevicePicker -> DevicePickerScreen(s, vm)
             is PairingFlow.State.SecuritySetup -> SecuritySetupScreen(s, vm)
             PairingFlow.State.Connecting -> ProgressScreen(stringResource(R.string.connecting_title))
             is PairingFlow.State.ConnectFailed -> ConnectFailedScreen(s, vm)
@@ -109,11 +119,44 @@ private fun WelcomeScreen(s: PairingFlow.State.Welcome, vm: PairingViewModel) {
                     }
                 }
             }
+            if (s.account != null) {
+                Card(colors = CardDefaults.cardColors()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.welcome_signed_in_as, s.account.displayName),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.testTag("welcome-account-name"),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ZCodeButton(
+                                onClick = { vm.dispatch(PairingFlow.Event.OpenDevicePicker) },
+                                modifier = Modifier.testTag("open-devices"),
+                            ) {
+                                Text(stringResource(R.string.action_choose_desktop))
+                            }
+                            ZCodeOutlinedButton(
+                                onClick = { vm.dispatch(PairingFlow.Event.SignOutAccount) },
+                                modifier = Modifier.testTag("account-signout"),
+                            ) {
+                                Text(stringResource(R.string.action_sign_out))
+                            }
+                        }
+                    }
+                }
+            }
             ZCodeButton(onClick = { vm.dispatch(PairingFlow.Event.StartScan) }, modifier = Modifier.fillMaxWidth().testTag("start-scan")) {
                 Text(stringResource(R.string.action_scan_qr))
             }
             ZCodeOutlinedButton(onClick = { vm.dispatch(PairingFlow.Event.OpenManualEntry) }, modifier = Modifier.fillMaxWidth().testTag("open-manual")) {
                 Text(stringResource(R.string.action_enter_link))
+            }
+            if (s.account == null) {
+                ZCodeOutlinedButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.OpenAccountSignIn()) },
+                    modifier = Modifier.fillMaxWidth().testTag("account-signin"),
+                ) {
+                    Text(stringResource(R.string.action_sign_in_account))
+                }
             }
         }
     }
@@ -311,6 +354,207 @@ private fun CompatAboveScreen(s: PairingFlow.State.CompatAboveTested, vm: Pairin
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountSignInScreen(s: PairingFlow.State.AccountSignIn, vm: PairingViewModel) {
+    Scaffold(topBar = { PairingTitle() }) { pad ->
+        Column(
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.account_signin_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.testTag("account-signin-title"),
+            )
+            Text(
+                if (s.pendingLink != null) {
+                    stringResource(R.string.account_signin_for_desktop, s.pendingLink.desktopName)
+                } else {
+                    stringResource(R.string.account_signin_body)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                stringResource(R.string.account_region_label),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                listOf(
+                    PairingFlow.AuthRegion.GLOBAL to R.string.account_region_global,
+                    PairingFlow.AuthRegion.CHINA to R.string.account_region_china,
+                    PairingFlow.AuthRegion.BIGMODEL to R.string.account_region_bigmodel,
+                ).forEach { (region, labelRes) ->
+                    FilterChip(
+                        selected = s.selectedRegion == region,
+                        enabled = !s.waitingInBrowser,
+                        onClick = { vm.dispatch(PairingFlow.Event.SelectAuthRegion(region)) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.testTag("region-${region.wireId}"),
+                    )
+                }
+            }
+            if (s.waitingInBrowser) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("oauth-waiting"),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(
+                        stringResource(R.string.account_signin_waiting),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                Text(
+                    stringResource(R.string.account_signin_waiting_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ZCodeOutlinedButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.CancelBrowserSignIn) },
+                    modifier = Modifier.fillMaxWidth().testTag("oauth-cancel"),
+                ) { Text(stringResource(R.string.action_cancel)) }
+            } else {
+                ZCodeButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.StartBrowserSignIn) },
+                    modifier = Modifier.fillMaxWidth().testTag("oauth-start"),
+                ) { Text(stringResource(R.string.action_authorize_browser)) }
+                ZCodeOutlinedButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.CancelScan) },
+                    modifier = Modifier.fillMaxWidth().testTag("oauth-back"),
+                ) { Text(stringResource(R.string.action_cancel)) }
+            }
+            if (!s.error.isNullOrBlank()) {
+                Text(
+                    s.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("oauth-error"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DevicePickerScreen(s: PairingFlow.State.DevicePicker, vm: PairingViewModel) {
+    Scaffold(topBar = { PairingTitle() }) { pad ->
+        Column(
+            modifier = Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.device_picker_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.testTag("device-picker-title"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.device_picker_signed_in, s.account.displayName),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.SignOutAccount) },
+                    modifier = Modifier.testTag("devices-switch-account"),
+                ) { Text(stringResource(R.string.action_switch_account)) }
+            }
+            if (s.loading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.testTag("devices-loading"),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.device_picker_loading), style = MaterialTheme.typography.bodyMedium)
+                }
+            } else if (s.devices.isEmpty()) {
+                Text(
+                    stringResource(R.string.device_picker_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("devices-empty"),
+                )
+            } else {
+                for (device in s.devices) {
+                    Card(colors = CardDefaults.cardColors(), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(device.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = stringResource(
+                                        if (device.online) R.string.device_status_online else R.string.device_status_offline,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (device.online) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val metaLine = listOfNotNull(device.platform, device.version).joinToString(" · ")
+                            if (metaLine.isNotEmpty()) {
+                                Text(
+                                    metaLine,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (device.online) {
+                                ZCodeButton(
+                                    onClick = { vm.dispatch(PairingFlow.Event.SelectRemoteDevice(device)) },
+                                    modifier = Modifier.fillMaxWidth().testTag("device-connect-${device.deviceSid}"),
+                                ) { Text(stringResource(R.string.action_connect)) }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!s.error.isNullOrBlank()) {
+                Text(
+                    s.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("devices-error"),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ZCodeOutlinedButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.RefreshDevices) },
+                    modifier = Modifier.weight(1f).testTag("devices-refresh"),
+                ) { Text(stringResource(R.string.action_refresh_devices)) }
+                Spacer(Modifier.width(4.dp))
+                ZCodeOutlinedButton(
+                    onClick = { vm.dispatch(PairingFlow.Event.StartScan) },
+                    modifier = Modifier.weight(1f).testTag("devices-scan"),
+                ) { Text(stringResource(R.string.action_scan_qr)) }
+            }
+            ZCodeOutlinedButton(
+                onClick = { vm.dispatch(PairingFlow.Event.CancelScan) },
+                modifier = Modifier.fillMaxWidth().testTag("devices-back"),
+            ) { Text(stringResource(R.string.action_cancel)) }
+        }
+    }
+}
+
 @Composable
 private fun SecuritySetupScreen(s: PairingFlow.State.SecuritySetup, vm: PairingViewModel) {
     Scaffold(topBar = { PairingTitle() }) { pad ->
@@ -385,6 +629,23 @@ private fun ConnectFailedScreen(s: PairingFlow.State.ConnectFailed, vm: PairingV
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("fail-refresh-hint"),
                 )
+            }
+            // F-VC55-B/C: when a V2 connection failed because the account session expired
+            // or doesn't own this desktop, offer one-tap "Switch account" right here!
+            val accountAuthFailure = s.error.messageKey == com.zcode.android.core.common.error.UserMessageKey.ACCOUNT_SIGN_IN_REQUIRED ||
+                s.error.messageKey == com.zcode.android.core.common.error.UserMessageKey.ACCOUNT_DEVICE_NOT_OWNED
+            if (accountAuthFailure) {
+                ZCodeButton(
+                    onClick = {
+                        vm.dispatch(
+                            PairingFlow.Event.OpenAccountSignIn(
+                                origin = s.link?.origin?.ifBlank { PairingFlow.DEFAULT_ORIGIN } ?: PairingFlow.DEFAULT_ORIGIN,
+                                pendingLink = s.link,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("fail-switch-account"),
+                ) { Text(stringResource(R.string.action_switch_account)) }
             }
             ZCodeOutlinedButton(
                 onClick = { vm.dispatch(PairingFlow.Event.StartScan) },

@@ -66,4 +66,27 @@
     <string name="onboarding_automations_body">查看定时任务与闲时队列；在这里暂停、继续或取消。</string>
     <string name="onboarding_usage_title">用量与诊断</string>
     <string name="onboarding_usage_body">按模型查看 token 用量；遇到问题时导出诊断。</string>
+    <!-- F-VC55-B/C：Relay V2 ZCode 账号登录与在线桌面选择 -->
+    <string name="action_sign_in_account">登录 ZCode 账号</string>
+    <string name="action_choose_desktop">选择在线电脑</string>
+    <string name="action_sign_out">退出登录</string>
+    <string name="action_switch_account">切换账号</string>
+    <string name="welcome_signed_in_as">已登录：%1$s</string>
+    <string name="account_signin_title">登录 ZCode</string>
+    <string name="account_signin_body">桌面端 3.18.1 及更新版本通过 ZCode 账号配对。请选择与电脑端相同的登录区域和账号。</string>
+    <string name="account_signin_for_desktop">正在连接 %1$s — 请使用与该电脑相同的 ZCode 账号登录。</string>
+    <string name="account_region_label">账号区域</string>
+    <string name="account_region_global">全球（Z.ai）</string>
+    <string name="account_region_china">中国（Z.ai）</string>
+    <string name="account_region_bigmodel">BigModel（中国）</string>
+    <string name="action_authorize_browser">通过浏览器授权登录</string>
+    <string name="account_signin_waiting">正在等待浏览器授权…</string>
+    <string name="account_signin_waiting_hint">请在浏览器中完成登录，完成后返回 ZCode Companion，应用会自动继续。</string>
+    <string name="device_picker_title">选择你的电脑</string>
+    <string name="device_picker_signed_in">当前账号：%1$s</string>
+    <string name="device_picker_loading">正在获取桌面设备…</string>
+    <string name="device_picker_empty">该账号下暂无在线电脑。请在电脑端打开 ZCode 桌面端 → 远程控制，然后点击刷新 — 或直接扫描二维码。</string>
+    <string name="device_status_online">在线</string>
+    <string name="device_status_offline">离线</string>
+    <string name="action_refresh_devices">刷新</string>
 </resources>

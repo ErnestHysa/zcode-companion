@@ -5,10 +5,13 @@ import com.zcode.android.features.pairing.port.PairingPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -54,53 +57,71 @@ class Pass0Vc54WelcomeResyncTest {
     )
 
     @Test
-    fun `F-VC54-H - an external unpair clears the stale resume card to Welcome(null)`() = runTest {
+    fun `F-VC54-H - an external unpair clears the stale resume card to Welcome(null)`() = runBlocking {
         val port = FakePort()
         port.flow.value = link("Probe") // constructed "paired"
-        val vm = PairingViewModel(port, CoroutineScope(SupervisorJob() + Dispatchers.Default))
-        assertEquals(
-            "sanity: the resume card renders at construction",
-            "Probe",
-            (vm.state.value as PairingFlow.State.Welcome).link?.desktopName,
-        )
-        // THE EXTERNAL UNPAIR (Settings path — it never dispatches through this VM).
-        port.flow.value = null
-        delay(300) // the mirror collector runs on another dispatcher
-        val state = vm.state.value as? PairingFlow.State.Welcome
-        assertTrue("the state is Welcome", state is PairingFlow.State.Welcome)
-        assertEquals(
-            "the stale resume card is GONE (pre-fix it still rendered Paired with Probe)",
-            null,
-            state?.link,
-        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = PairingViewModel(port, scope)
+            assertEquals(
+                "sanity: the resume card renders at construction",
+                "Probe",
+                (vm.state.value as PairingFlow.State.Welcome).link?.desktopName,
+            )
+            // THE EXTERNAL UNPAIR (Settings path — it never dispatches through this VM).
+            port.flow.value = null
+            val state = withTimeout(5_000) {
+                vm.state.first { (it as? PairingFlow.State.Welcome)?.link == null }
+            } as PairingFlow.State.Welcome
+            assertTrue("the state is Welcome", state is PairingFlow.State.Welcome)
+            assertEquals(
+                "the stale resume card is GONE (pre-fix it still rendered Paired with Probe)",
+                null,
+                state.link,
+            )
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
-    fun `F-VC54-H - a fresh pairing surfacing later still populates the resume card`() = runTest {
+    fun `F-VC54-H - a fresh pairing surfacing later still populates the resume card`() = runBlocking {
         val port = FakePort()
-        val vm = PairingViewModel(port, CoroutineScope(SupervisorJob() + Dispatchers.Default))
-        assertEquals(null, (vm.state.value as PairingFlow.State.Welcome).link)
-        port.flow.value = link("FreshBook")
-        delay(300)
-        assertEquals(
-            "the resume card populates from the port flow",
-            "FreshBook",
-            (vm.state.value as PairingFlow.State.Welcome).link?.desktopName,
-        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = PairingViewModel(port, scope)
+            assertEquals(null, (vm.state.value as PairingFlow.State.Welcome).link)
+            port.flow.value = link("FreshBook")
+            val state = withTimeout(5_000) {
+                vm.state.first { (it as? PairingFlow.State.Welcome)?.link?.desktopName == "FreshBook" }
+            } as PairingFlow.State.Welcome
+            assertEquals(
+                "the resume card populates from the port flow",
+                "FreshBook",
+                state.link?.desktopName,
+            )
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
-    fun `an in-flight journey is never yanked by the mirror`() = runTest {
+    fun `an in-flight journey is never yanked by the mirror`() = runBlocking {
         val port = FakePort()
         port.flow.value = link("Probe")
-        val vm = PairingViewModel(port, CoroutineScope(SupervisorJob() + Dispatchers.Default))
-        vm.dispatch(PairingFlow.Event.OpenManualEntry) // ManualEntry has link == null
-        port.flow.value = null // external unpair mid-journey
-        delay(300)
-        assertEquals(
-            "the mirror leaves a link-less journey state alone (ManualEntry)",
-            PairingFlow.State.ManualEntry::class,
-            vm.state.value::class,
-        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val vm = PairingViewModel(port, scope)
+            vm.dispatch(PairingFlow.Event.OpenManualEntry) // ManualEntry has link == null
+            port.flow.value = null // external unpair mid-journey
+            delay(150)
+            assertEquals(
+                "the mirror leaves a link-less journey state alone (ManualEntry)",
+                PairingFlow.State.ManualEntry::class,
+                vm.state.value::class,
+            )
+        } finally {
+            scope.cancel()
+        }
     }
 }

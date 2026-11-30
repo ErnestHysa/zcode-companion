@@ -17,6 +17,15 @@ interface PairingPort {
     /** Currently sealed credential metadata (null = unpaired). Drives Welcome resume. */
     val pairedEndpoint: StateFlow<PairingFlow.LinkView?>
 
+    /** Currently signed-in ZCode account for Relay V2 (null = signed out). */
+    val signedInAccount: StateFlow<PairingFlow.AccountView?>
+        get() = EMPTY_ACCOUNT_FLOW
+
+    companion object {
+        internal val EMPTY_ACCOUNT_FLOW: StateFlow<PairingFlow.AccountView?> =
+            kotlinx.coroutines.flow.MutableStateFlow(null)
+    }
+
     /**
      * Validate a raw link through the full gate chain (parse → stale → compat, §12.2).
      * Pure from the caller's perspective: no credential state is written here.
@@ -42,6 +51,30 @@ interface PairingPort {
     /** Unpair: wipe credential + key material locally (§12.7). */
     suspend fun unpair()
 
+    // ------------------------------------------------ Relay V2 account & device picker (F-VC55-B/C)
+
+    /** Initiate polling browser OAuth for [region] at [origin] and await completion. */
+    suspend fun startAccountSignIn(
+        origin: String,
+        region: PairingFlow.AuthRegion,
+    ): SignInOutcome = SignInOutcome.Failed("Account sign-in is not supported in this configuration")
+
+    /** Cancel any in-flight OAuth polling session. */
+    fun cancelAccountSignIn() {}
+
+    /** Sign out of the stored Relay V2 ZCode account (does not wipe direct endpoints). */
+    suspend fun signOutAccount() {}
+
+    /** List desktops registered to the signed-in ZCode account (`GET /api/v1/remote/device`). */
+    suspend fun listRemoteDevices(origin: String = PairingFlow.DEFAULT_ORIGIN): DeviceListOutcome =
+        DeviceListOutcome.Failed("Device listing is not supported in this configuration")
+
+    /** Prepare a selected online desktop from the V2 device picker for [completePairing]. */
+    suspend fun selectRemoteDevice(
+        origin: String,
+        device: PairingFlow.RemoteDeviceView,
+    ): Validation = Validation.Invalid("UNSUPPORTED", "Device selection is not supported in this configuration")
+
     sealed class Validation {
         /** All gates passed; [stale] and [compatAboveTested] are warn-continue flags. */
         data class Ready(
@@ -53,6 +86,8 @@ interface PairingPort {
             val offerBiometricEnrollment: Boolean,
             /** B2.10: the gate's max-tested boundary (the warn-continue copy). */
             val maxTestedDesktop: String? = null,
+            /** F-VC55-B: true when this is a V2 link and the phone has no ZCode account session for its origin. */
+            val needsAccountSignIn: Boolean = false,
         ) : Validation()
 
         data class Invalid(val reason: String, val detail: String) : Validation()
@@ -64,6 +99,18 @@ interface PairingPort {
             /** B2.10: the gate's minimum-supported boundary (the block copy). */
             val minSupported: String? = null,
         ) : Validation()
+    }
+
+    sealed class SignInOutcome {
+        data class SignedIn(val account: PairingFlow.AccountView) : SignInOutcome()
+        data class Failed(val message: String) : SignInOutcome()
+        data object Cancelled : SignInOutcome()
+    }
+
+    sealed class DeviceListOutcome {
+        data class Loaded(val devices: List<PairingFlow.RemoteDeviceView>) : DeviceListOutcome()
+        data object AuthRequired : DeviceListOutcome()
+        data class Failed(val message: String) : DeviceListOutcome()
     }
 
     sealed class ConnectOutcome {
