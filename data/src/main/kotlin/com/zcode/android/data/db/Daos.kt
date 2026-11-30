@@ -35,12 +35,22 @@ interface TaskDao {
      * every workspace key outside the keep set (pinned included: the key itself is
      * gone, the desktop is the source of truth).
      */
-    @Query("DELETE FROM tasks WHERE endpointId = :endpointId AND workspaceKey NOT IN (:keepKeys)")
-    suspend fun deleteWorkspacesNotIn(endpointId: String, keepKeys: Set<String>): Int
+    // F-VC54-E: the F-P38-A prune used ONE `NOT IN (:keepKeys)` — SQLite binds ONE
+    // variable per key and the classic cap is 999, so a desktop serving >999 keys
+    // threw on every bootstrap (SQLiteException "too many variables"). The repo now
+    // enumerates the dead keys and deletes them CHUNKED via IN (:keys).
+
+    /** The distinct workspace keys stored for this endpoint (the prune's input). */
+    @Query("SELECT DISTINCT workspaceKey FROM tasks WHERE endpointId = :endpointId")
+    suspend fun workspaceKeys(endpointId: String): List<String>
+
+    /** Chunked (≤900 keys per call) delete of the dead keys' rows. */
+    @Query("DELETE FROM tasks WHERE endpointId = :endpointId AND workspaceKey IN (:keys)")
+    suspend fun deleteWorkspacesIn(endpointId: String, keys: Set<String>): Int
 
     /** F-P38-A: the pruned keys' meta rows go with them (the ETag cache of a dead key). */
-    @Query("DELETE FROM task_workspace_meta WHERE endpointId = :endpointId AND workspaceKey NOT IN (:keepKeys)")
-    suspend fun deleteMetaWorkspacesNotIn(endpointId: String, keepKeys: Set<String>): Int
+    @Query("DELETE FROM task_workspace_meta WHERE endpointId = :endpointId AND workspaceKey IN (:keys)")
+    suspend fun deleteMetaWorkspacesIn(endpointId: String, keys: Set<String>): Int
 
     /** Rows beyond the newest :keep — the LRU eviction victim set (oldest first). */
     @Query(

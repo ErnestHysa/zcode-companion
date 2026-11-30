@@ -14,6 +14,10 @@ import com.zcode.android.domain.repo.TaskRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** F-VC54-E: per-DELETE bind cap headroom (classic SQLite default = 999 variables). */
+private const val PRUNE_CHUNK = 900
+
+
 /**
  * Task projection cache (§17.3 row 1): ETag-validated list snapshots
  * (getTaskSnapshotWithEtag), per-workspace LRU ≤ 500 tasks, stale > 7 d dropped.
@@ -97,8 +101,16 @@ class TaskRepositoryImpl(
         // empty-view guard owns the "the desktop went empty" case — never wipe a
         // good cache because one snapshot was empty).
         if (keepKeys.isEmpty()) return 0
-        val droppedRows = dao.deleteWorkspacesNotIn(endpointId.raw, keepKeys)
-        dao.deleteMetaWorkspacesNotIn(endpointId.raw, keepKeys)
+        // F-VC54-E: enumerate the dead keys and delete CHUNKED — the old single
+        // `NOT IN (:keepKeys)` bound one variable per KEPT key and threw
+        // ("too many variables") on classic-SQLite devices once a desktop served
+        // >999 keys, failing the whole bootstrap.
+        val dead = dao.workspaceKeys(endpointId.raw).filterNot { it in keepKeys }
+        var droppedRows = 0
+        for (chunk in dead.chunked(PRUNE_CHUNK)) {
+            droppedRows += dao.deleteWorkspacesIn(endpointId.raw, chunk.toSet())
+            dao.deleteMetaWorkspacesIn(endpointId.raw, chunk.toSet())
+        }
         return droppedRows
     }
 
