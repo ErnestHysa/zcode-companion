@@ -121,6 +121,27 @@ class DefaultPairingPort(
         // failure leaves the credential suspect — the user stays on the pairing flow's
         // re-scan state instead of being navigated into the app.
         val outcome = connect(raw)
+        // F-VC54-B (field 2026-11-29, vc54): §12.2's "nothing written before all
+        // gates" — the RELAY's verdict is the last gate. A relay-AUTH-rejected
+        // (CREATED) seal used to PERSIST: the next launch opened the app "paired"
+        // over a credential that can never connect (the dead-credential wedge's
+        // entry path; the field receipt — the user could not pair, only a bare
+        // error). Roll a rejected CREATED seal back so the paired gate stays
+        // closed; a ROTATED seal is deliberately kept (same sid = the user's own
+        // re-pair of a live pairing; a persistent rejection is covered by the
+        // F-VC54-A repair suggestion, not by destroying it).
+        if (outcome is PairingPort.ConnectOutcome.Failure &&
+            outcome.error.rePair && // mapError's AUTH marker (== the re-pair class)
+            outcome.error.messageKey != com.zcode.android.core.common.error.UserMessageKey.DESKTOP_APPROVAL_TIMEOUT &&
+            sealOutcome is SealOutcome.Created
+        ) {
+            log.warn(
+                "pairing.rollback",
+                "the relay rejected the fresh seal (${outcome.error.diagnostic.take(60)}) — rolling back",
+            )
+            vault.wipe()
+            gate.wipeGate()
+        }
         log.info(
             "pairing.connect.outcome",
             when (outcome) {
