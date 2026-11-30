@@ -55,6 +55,19 @@ interface TasksPort {
     ): Boolean
 
     /**
+     * F-VC56-B/C: create a task carrying the user-selected thinking/reasoning level,
+     * returning the desktop-assigned sessionId (or empty string if accepted without an id,
+     * or null when refused). Default delegates to [createTask] so existing fakes compile unchanged.
+     */
+    suspend fun createTaskReturningId(
+        workspaceKey: String,
+        firstText: String,
+        provider: String? = null,
+        model: String? = null,
+        thought: String? = null,
+    ): String? = if (createTask(workspaceKey, firstText, provider, model)) "" else null
+
+    /**
      * Phase 4C (C7): `createScratchWorkspace` on the shipped facade (`{name}` →
      * `{path}`) — the phone could never START a scratch workspace. Null = refused
      * or unavailable (the sheet keeps the regular picker).

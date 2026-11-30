@@ -144,6 +144,15 @@ fun TaskListScreen(
     onOpenTaskId: (taskId: String) -> Unit = {},
     /** Phase 4C (C7): a scratch create — the caller resolves `{name}` → `{path}` then creates. */
     onCreateScratchTask: (name: String, firstText: String, provider: String?, model: String?) -> Unit = { _, _, _, _ -> },
+    /** F-VC56-B/C: thought-level-aware create callbacks (null = fall back to legacy 4-arg callbacks). */
+    onCreateTaskWithThought: ((workspaceKey: String, firstText: String, provider: String?, model: String?, thought: String?) -> Unit)? = null,
+    onCreateScratchTaskWithThought: ((name: String, firstText: String, provider: String?, model: String?, thought: String?) -> Unit)? = null,
+    modelPickerWithThought: (@Composable (
+        current: Pair<String, String>?,
+        currentThought: String?,
+        onPick: (provider: String, model: String, thought: String?) -> Unit,
+        onDismiss: () -> Unit,
+    ) -> Unit)? = null,
     // ---- Phase 4D (L6.3+J4 / H1.1) ----
     onDeleteTask: (taskId: String) -> Unit = {},
     onRenameTask: (taskId: String, title: String) -> Unit = { _, _ -> },
@@ -706,13 +715,28 @@ fun TaskListScreen(
             onCreate = { key, text, provider, model ->
                 showCreate = false
                 if (key.startsWith("scratch:")) {
-                    // C7: resolve the scratch name → path, then create against it.
                     onCreateScratchTask(key.removePrefix("scratch:"), text, provider, model)
                 } else {
                     onCreateTask(key, text, provider, model)
                 }
             },
             modelPicker = modelPicker,
+            onCreateWithThought = if (onCreateTaskWithThought != null || onCreateScratchTaskWithThought != null) {
+                { key, text, provider, model, thought ->
+                    showCreate = false
+                    if (key.startsWith("scratch:")) {
+                        val name = key.removePrefix("scratch:")
+                        onCreateScratchTaskWithThought?.invoke(name, text, provider, model, thought)
+                            ?: onCreateScratchTask(name, text, provider, model)
+                    } else {
+                        onCreateTaskWithThought?.invoke(key, text, provider, model, thought)
+                            ?: onCreateTask(key, text, provider, model)
+                    }
+                }
+            } else {
+                null
+            },
+            modelPickerWithThought = modelPickerWithThought,
         )
     }
     // ---- Phase 4D (L6.3+J4): the lifecycle confirm dialogs ----
@@ -978,19 +1002,31 @@ internal fun CreateTaskSheet(
         onPick: (provider: String, model: String) -> Unit,
         onDismiss: () -> Unit,
     ) -> Unit = { _, _, _ -> },
+    onCreateWithThought: ((workspaceKey: String, firstText: String, provider: String?, model: String?, thought: String?) -> Unit)? = null,
+    modelPickerWithThought: (@Composable (
+        current: Pair<String, String>?,
+        currentThought: String?,
+        onPick: (provider: String, model: String, thought: String?) -> Unit,
+        onDismiss: () -> Unit,
+    ) -> Unit)? = null,
 ) {
     var text by remember { androidx.compose.runtime.mutableStateOf("") }
     var expanded by remember { androidx.compose.runtime.mutableStateOf(false) }
     var selected by remember { androidx.compose.runtime.mutableStateOf(workspaces.firstOrNull()) }
+    // Keep selection valid if workspaces hydrate after the sheet opened.
+    LaunchedEffect(workspaces) {
+        if (selected == null && workspaces.isNotEmpty()) {
+            selected = workspaces.first()
+        }
+    }
     // Phase 4C (C7): the desktop's scratch workspace — "New scratch workspace" in the
     // picker reveals a name field; creating flows the "scratch:<name>" sentinel key
     // through the SAME create callback (the caller resolves the path first).
     var scratchName by remember { androidx.compose.runtime.mutableStateOf("") }
     var scratchSelected by remember { androidx.compose.runtime.mutableStateOf(false) }
-    // FIELD (2026-10-12): model picker on creation — the desktop lets you choose the
-    // model BEFORE the first message; createSessionRequestedConfigSchema carries
-    // {provider, model} as the new session's requested override (command.ts:30-41).
+    // FIELD (2026-10-12) + F-VC56-C: model + thinking/reasoning level picker on creation.
     var pickedModel by remember { androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
+    var pickedThought by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var pickingModel by remember { androidx.compose.runtime.mutableStateOf(false) }
     com.zcode.android.core.ui.components.ZCodeModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1009,14 +1045,28 @@ internal fun CreateTaskSheet(
                     modifier = Modifier.testTag("create_picker_back"),
                 ) { Text(stringResource(com.zcode.android.core.ui.R.string.action_back)) }
             }
-            modelPicker(
-                pickedModel,
-                { p, m ->
-                    pickedModel = p to m
-                    pickingModel = false
-                },
-                { pickingModel = false },
-            )
+            if (modelPickerWithThought != null) {
+                modelPickerWithThought(
+                    pickedModel,
+                    pickedThought,
+                    { p, m, thought ->
+                        pickedModel = p to m
+                        pickedThought = thought
+                        pickingModel = false
+                    },
+                    { pickingModel = false },
+                )
+            } else {
+                modelPicker(
+                    pickedModel,
+                    { p, m ->
+                        pickedModel = p to m
+                        pickedThought = null
+                        pickingModel = false
+                    },
+                    { pickingModel = false },
+                )
+            }
         } else {
             // C7: scrollable — the scratch name field + confirm stay reachable when the
             // sheet grows past a small viewport (the ATD test device's fold).
@@ -1038,47 +1088,53 @@ internal fun CreateTaskSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    com.zcode.android.core.ui.components.ZCodeOutlinedButton(
-                        onClick = { expanded = true },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("create_workspace_picker"),
-                    ) {
-                        Text(
-                            selected?.label ?: stringResource(R.string.create_pick_workspace),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        modifier = Modifier.testTag("create_workspace_menu"),
-                    ) {
-                        for (ws in workspaces) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(ws.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                onClick = {
-                                    selected = ws
-                                    scratchSelected = false
-                                    expanded = false
-                                },
-                                modifier = Modifier.testTag("create_workspace_${ws.key.take(20)}"),
-                            )
-                        }
-                        // C7: the desktop's scratch-workspace entry.
-                        androidx.compose.material3.HorizontalDivider()
+                    Spacer(Modifier.height(6.dp))
+                }
+                com.zcode.android.core.ui.components.ZCodeOutlinedButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("create_workspace_picker"),
+                ) {
+                    Text(
+                        when {
+                            scratchSelected -> stringResource(R.string.create_scratch_entry)
+                            selected != null -> selected!!.label
+                            else -> stringResource(R.string.create_pick_workspace)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = Modifier.testTag("create_workspace_menu"),
+                ) {
+                    for (ws in workspaces) {
                         androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.create_scratch_entry)) },
+                            text = { Text(ws.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             onClick = {
-                                scratchSelected = true
-                                selected = null
+                                selected = ws
+                                scratchSelected = false
                                 expanded = false
                             },
-                            modifier = Modifier.testTag("create_workspace_scratch"),
+                            modifier = Modifier.testTag("create_workspace_${ws.key.take(20)}"),
                         )
                     }
+                    if (workspaces.isNotEmpty()) {
+                        androidx.compose.material3.HorizontalDivider()
+                    }
+                    // C7: the desktop's scratch-workspace entry.
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.create_scratch_entry)) },
+                        onClick = {
+                            scratchSelected = true
+                            selected = null
+                            expanded = false
+                        },
+                        modifier = Modifier.testTag("create_workspace_scratch"),
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.material3.OutlinedTextField(
@@ -1091,7 +1147,7 @@ internal fun CreateTaskSheet(
                     maxLines = 4,
                 )
                 Spacer(Modifier.height(8.dp))
-                // Model chip — tap swaps in the shared picker page.
+                // Model + thinking-level chip — tap swaps in the shared picker page.
                 com.zcode.android.core.ui.components.ZCodeOutlinedButton(
                     onClick = { pickingModel = true },
                     modifier = Modifier
@@ -1099,8 +1155,10 @@ internal fun CreateTaskSheet(
                         .testTag("create_model_chip"),
                 ) {
                     Text(
-                        pickedModel?.let { (p, m) -> "$p/$m" }
-                            ?: stringResource(R.string.create_model_default),
+                        pickedModel?.let { (p, m) ->
+                            val base = "$p/$m"
+                            pickedThought?.takeIf { it.isNotBlank() }?.let { "$base · $it" } ?: base
+                        } ?: stringResource(R.string.create_model_default),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
@@ -1128,10 +1186,13 @@ internal fun CreateTaskSheet(
                     Spacer(Modifier.width(8.dp))
                     ZCodeButton(
                         onClick = {
-                            if (scratchSelected) {
-                                onCreate("scratch:$scratchName", text, pickedModel?.first, pickedModel?.second)
-                            } else {
-                                selected?.let { onCreate(it.key, text, pickedModel?.first, pickedModel?.second) }
+                            val targetKey = if (scratchSelected) "scratch:$scratchName" else selected?.key
+                            if (targetKey != null) {
+                                if (onCreateWithThought != null) {
+                                    onCreateWithThought(targetKey, text, pickedModel?.first, pickedModel?.second, pickedThought)
+                                } else {
+                                    onCreate(targetKey, text, pickedModel?.first, pickedModel?.second)
+                                }
                             }
                         },
                         enabled = !creating && text.isNotBlank() &&

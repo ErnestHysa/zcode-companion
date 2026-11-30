@@ -298,9 +298,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
      * wire shape). The desktop's workspace-list push (≤ 2 s) + the explicit
      * refresh surface the new row; the notice is one-shot user copy.
      */
-    fun createTask(workspaceKey: String, firstText: String, provider: String? = null, model: String? = null) {
+    fun createTask(workspaceKey: String, firstText: String, provider: String? = null, model: String? = null, thought: String? = null) {
         if (firstText.isBlank() || workspaceKey.isBlank()) return
-        scope.launch { createTaskAndWait(workspaceKey, firstText, provider, model) }
+        scope.launch { createTaskAndWait(workspaceKey, firstText, provider, model, thought) }
     }
 
     /** Suspend core (the nav layer may drive it directly). Truthful one-shot notice. */
@@ -309,13 +309,51 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         firstText: String,
         provider: String? = null,
         model: String? = null,
-    ): Boolean {
-        if (firstText.isBlank() || workspaceKey.isBlank()) return false
+        thought: String? = null,
+    ): Boolean = createTaskReturningId(workspaceKey, firstText, provider, model, thought) != null
+
+    /** F-VC56-B/C: create task with optional thinking level, returning created sessionId (null = failed). */
+    suspend fun createTaskReturningId(
+        workspaceKey: String,
+        firstText: String,
+        provider: String? = null,
+        model: String? = null,
+        thought: String? = null,
+    ): String? {
+        if (firstText.isBlank() || workspaceKey.isBlank()) return null
         creating.value = true
         try {
-            val ok = port.createTask(workspaceKey, firstText, provider, model)
-            createNotice.value = if (ok) "Task created" else "Couldn't create the task — try again"
-            return ok
+            val sessionId = port.createTaskReturningId(workspaceKey, firstText, provider, model, thought)
+            createNotice.value = if (sessionId != null) "Task created" else "Couldn't create the task — try again"
+            return sessionId
+        } finally {
+            creating.value = false
+        }
+    }
+
+    /**
+     * F-VC56-B: scratch-workspace + task create owned by the VM so a refused workspace
+     * create ALWAYS surfaces an honest error notice (previously ZCodeApp logged and dropped
+     * `path == null`, leaving the user staring at nothing happening).
+     */
+    suspend fun createScratchTaskReturningId(
+        name: String,
+        firstText: String,
+        provider: String? = null,
+        model: String? = null,
+        thought: String? = null,
+    ): String? {
+        if (name.isBlank() || firstText.isBlank()) return null
+        creating.value = true
+        try {
+            val path = port.createScratchWorkspace(name.trim())
+            if (path.isNullOrBlank()) {
+                createNotice.value = "Couldn't create workspace \"${name.trim()}\" — try again"
+                return null
+            }
+            val sessionId = port.createTaskReturningId(path, firstText, provider, model, thought)
+            createNotice.value = if (sessionId != null) "Task created" else "Couldn't create the task — try again"
+            return sessionId
         } finally {
             creating.value = false
         }

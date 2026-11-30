@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -130,14 +132,19 @@ fun ModelPickerContent(
     // starting point; from the first tap on, the sheet shows what the user chose.
     var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    val levels = thoughtLevels.ifEmpty { listOfNotNull(currentThought) }
+    // F-VC56-C: each model in Desktop 3.18.1's `model-selection.getView` declares its own
+    // `optionSpecs.reasoningLevel.values` (e.g. off/low/medium/high/max). Prefer the
+    // tapped model's own supported levels, falling back to session-projected `thoughtLevels`.
+    fun levelsFor(model: ModelOption): List<String> =
+        model.reasoningLevels.ifEmpty { thoughtLevels }.ifEmpty { listOfNotNull(currentThought) }
     val highlighted = pending ?: current
 
     fun tap(providerId: String, model: ModelOption) {
         haptics.tick()
-        if (levels.size <= 1) {
+        val rowLevels = levelsFor(model)
+        if (rowLevels.size <= 1) {
             // One effort level (or none): a single tap completes the pick.
-            onPick(providerId, model.id, levels.firstOrNull())
+            onPick(providerId, model.id, rowLevels.firstOrNull())
             onDismiss()
         } else {
             pending = providerId to model.id
@@ -212,10 +219,11 @@ fun ModelPickerContent(
                                 )
                                 // The thought step lives INSIDE the tapped row's item —
                                 // never a section below the list.
-                                if (pending == key && levels.size > 1) {
+                                val rowLevels = levelsFor(model)
+                                if (pending == key && rowLevels.size > 1) {
                                     ThoughtStep(
                                         modelId = model.id,
-                                        levels = levels,
+                                        levels = rowLevels,
                                         markedLevel = if (key == current) currentThought else null,
                                         onPick = { level ->
                                             haptics.tick()
@@ -332,6 +340,7 @@ private fun ModelRow(
  * tapped row IS the current model — re-picking it to change effort is the one honest
  * case for a pre-marked chip.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThoughtStep(
     modelId: String,
@@ -352,7 +361,12 @@ private fun ThoughtStep(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // F-VC56-C: FlowRow wraps 5–6 reasoning levels (off/low/medium/high/max/xhigh)
+        // cleanly on narrow phones instead of clipping trailing chips off-screen.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             for (level in levels) {
                 FilterChip(
                     selected = level == markedLevel,
