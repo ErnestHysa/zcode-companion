@@ -14210,4 +14210,48 @@ Forensic inspection of `/Applications/ZCode.app/Contents/Resources/app.asar` (3.
 
 ## S.4 — disposition
 
-Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published yet (awaiting Ernest's explicit word to push/publish `v1.4.2-vc56`).
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; subsequently published as `v1.4.2-vc56` on Ernest's explicit word.
+
+---
+
+# Part T — vc56 field round (2026-11-30, S23 Ultra on 1.4.2-vc56 ↔ Desktop 3.18.1): Desktop 3.18.1 RPC parity, thinking-level picker, and keep-connection tap-to-disconnect (vc57 / 1.4.3)
+
+## T.1 — field report & root-cause provenance
+
+Ernest paired `1.4.2 (vc56)` cleanly on S23 Ultra (SM-S918B, API 37) via Relay V2 QR + browser OAuth, connected (`CONNECTED`), and exported `zcode-diagnostics-1796064547716.txt` reporting four failures:
+1. **Empty tasks/agents (`tasksCached: 0`, `hub.bootstrapApplied :: tasks=0 workspaces=0`) & raw UUID workspace (`55fce75f-33e2-4ae1-83ac-5a22ec3ddb12`)**: Desktop 3.18.1 (`out/main/index.js` `buildBootstrapResult`) removed `tasks[]` completely from `bootstrap-response` and `workspace-list-response`, returning only open window tabs with raw directory basenames. All 8 desktop projects (including `PokemonFAN`, whose disk root is `~/.zcode/workspace/55fce75f-33e2-4ae1-83ac-5a22ec3ddb12`) and 750+ tasks live on the **`project`** channel (`project.readTree`, `chunk-TCPD6WAE.js` `Qr`/`Gd`), which Relay `ConnectionHub` never queried.
+2. **Broken `"zcodetests"` scratch task creation & missing thinking levels (`off/low/medium/high/max`)**:
+   - `createScratchWorkspace` moved to the **`file`** channel (`file.createScratchWorkspace` + `project.saveProject`, matching Desktop SPA `Ljt`), while the app called `zcode-agent.createScratchWorkspace` (`Method not found: createScratchWorkspace`) and `ZCodeApp` silently swallowed `path == null`.
+   - Desktop 3.18.1 `createSession` expects top-level `offPeakToolEnabled: true`, `projectId` on `sendConversationCommandV4` (`host/index.js` `Wg`), and `modelSelection: { providerId, modelId, options: { reasoningLevel } }`.
+   - `Phase9Tools.modelOptions()` never decoded `config.optionSpecs.reasoningLevel.values` from `model-selection.getView`, `ZCodeApp` hardcoded `thoughtLevels = emptyList()` in the New Task sheet and dropped the chosen thought level, and `ModelPickerSheet`'s `ThoughtStep` used a non-wrapping `Row`.
+3. **Settings viewer errors + adjacent wire drift**:
+   - **Bots**: `bots.list` refused (`Method not found: list`); Desktop 3.18.1 exposes **`bots.listBots`** returning `BotConfig` (`id`/`name`/`displayName`/`replyMode`/`allowedWorkspaces`), which `decodeBots` also dropped by requiring `botId`.
+   - **Memory**: `file.readdir` ENOENT on `/Users/ernest/.zcode/workspace/.zcode/cli/memories/projects` (`substringBeforeLast('/')` mangled `~/.zcode/workspace/<uuid>`); Desktop 3.18.1 now exposes the **`memory`** channel (`memory.listProjectMemories` / `memory.readProjectMemoryFile`).
+   - **Usage**: `usage-stats.getCodingPlanUsageSnapshot` refused (`no_bigmodel_api_key`) because Desktop 3.18.1's `Hm(preferredProviderId)` guard requires `preferredProviderId` + `accountAccess`.
+   - **Feedback**: `feedback.create` and `feedback.list` passed bare `RpcValue.Obj` instead of `ProxyChannel`'s `RpcValue.Arr([RpcValue.Obj(...)])`.
+   - **Multi-project routing & update log**: per-task mutations, search, archived listing, and conversation `Files`/`Git`/`Terminal` targeted only the initial bridge tab; `AppUpdateController` logged `state=dq5null` due to Kotlin `+`/`?:` precedence + R8 obfuscation of `simpleName`.
+4. **Keep-connection notification ("tap to disconnect") did nothing**: `fgs_connected_text` promised `"Live connection active — tap to disconnect"`, while `LiveConnectionService`'s `setContentIntent` only launched `MainActivity` without stopping the service.
+
+## T.2 — fixes landed (4 code commits + 1 release/docs commit on `main`)
+
+| Commit | ID | Summary |
+| --- | --- | --- |
+| `26ead376` | **F-VC56-A/B/C/D** | Domain/transport/data Desktop 3.18.1 RPC alignment: `project.readTree`/`saveProject`, `memory.listProjectMemories`/`readProjectMemoryFile`, `file.createScratchWorkspace` (+ legacy fallback), `bots.listBots` (+ 3.18.1 `BotConfig` decode), `ModelOption.reasoningLevels` from `optionSpecs.reasoningLevel.values`, `createSession` top-level `offPeakToolEnabled` + `projectId` + `modelSelection.options.reasoningLevel`, `getCodingPlanUsageSnapshot` `preferredProviderId` + `accountAccess`, `feedback` ProxyChannel array wrap, multi-workspace `listTasks`/`searchTasksAcross` |
+| `01eab78b` | **F-VC56-E** | `LiveConnectionService` `ACTION_STOP_LIVE_CONNECTION` broadcast PendingIntent wired to Connected notification tap + `"Turn off"` action across all phases (plus `"Open app"` on Connected), `onStartCommand` stop handling, live `autoTimeoutMs` timer rescheduling, en/zh strings, Robolectric pins |
+| `dfc3fb6a` | **F-VC56-B/C** | `ModelPickerContent` per-model `reasoningLevels` + wrapping `FlowRow`, `CreateTaskSheet` thought-aware picker/create + empty-workspaces scratch access, `TasksViewModel.createScratchTaskReturningId` visible error notice on refused workspace create + Robolectric pins |
+| `3db9e05b` | **F-VC56-A..E (app+mock)** | `BootstrapParser.parseProjectTree` + UUID humanization, `ConnectionHub` `project.readTree` hydration + multi-project task/conversation routing + auto-open created session, `DefaultMemoryPort` native `memory` channel + fixed `$HOME` fallback, `DefaultUsagePort` `preferredProviderId` resolution, `BotsViewerScreen` `displayName`, `NotificationActionReceiver` lock-safe stop handling, `AppUpdateController` readable state log, strict 3.18.1 `MockZCode` (`strictDesktop3181`) + E2E parity pins |
+
+## T.3 — verification receipts
+
+- **Full 17-module unit gate**: **2,790 testcases / 17 modules / 0 compile errors / +11 new pins / 0 regressions** (only the 3 documented pre-existing full-pool failures remain).
+- **Lint**: `:app:lintVitalRelease` = **0 errors, 0 warnings**.
+- **Signed release APK (vc57 / 1.4.3)**: `app/build/outputs/apk/release/app-release.apk` — 6,402,958 B, SHA-256 `19bba5dd04d86e8d5d03db9c0857bcfc593927135aeb4dce99aac9daca4c808b`, production signing cert `731eec01844cda2847aa597c2759222731952717756b93868c68fe91f544c8d2`, `aapt2` `versionCode='57' versionName='1.4.3'`.
+- **Live TLS release-rig E2E on Android 16 (`zcode-a16`)**: installed the signed `1.4.3 (vc57)` release APK against strict Desktop 3.18.1 `MockZCode` (`MOCK_STRICT_DESKTOP_3181=1 MOCK_V2_AUTO_APPROVE_OAUTH=1`) over real TLS (`https://zcode.z.ai` + `wss://zcode.z.ai/api/v1/remote/ws2`):
+  1. V2 link paste + browser OAuth → `project.readTree` hydrated both `PokemonFAN` (no raw UUID) and `android-native` + both active tasks on a tasks-less bootstrap.
+  2. New Task sheet → `New scratch workspace` (`zcodetests`) + `glm-5.3-flash` → all 5 thinking levels (`off`, `low`, `medium`, `high`, `max`) rendered inline → selected `high` (`zai/glm-5.3-flash · high`) → confirmed → `file.createScratchWorkspace` + `project.saveProject` + `createSession` landed cleanly and auto-opened the conversation.
+  3. Settings → **Bots** (`bots.listBots` OK) and **Memory** (`memory.listProjectMemories` → `android-native` / `MEMORY.md`, zero ENOENT).
+  4. Settings → **Live connection** ON → FGS notification posted (`tap to disconnect` + `Turn off`) → `ACTION_STOP_LIVE_CONNECTION` broadcast stopped `LiveConnectionService` immediately.
+
+## T.4 — disposition
+
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published yet (awaiting Ernest's explicit word to push/publish `v1.4.3-vc57`).
