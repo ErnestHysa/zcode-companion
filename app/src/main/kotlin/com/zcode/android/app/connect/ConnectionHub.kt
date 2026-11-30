@@ -1293,7 +1293,12 @@ class ConnectionHub(
             }
             val meta = vault.loadMetadata() ?: return@launch
             val signer = vault.loadSigner() ?: run {
+                // F-VC54-C: the metadata exists but the secret is unreadable (a wiped
+                // keystore) — pre-fix this set FAILED with NO error recorded: a bare
+                // "Connection failed" forever, with the repair suggestion starved.
                 _phase.value = ConnectionPhase.FAILED
+                _lastError.value = com.zcode.android.core.transport.ErrorMapping.credentialUnreadable()
+                log.warn("hub.credentialUnreadable", "sealed metadata without a readable secret — re-pair required")
                 return@launch
             }
             val descriptor = EndpointDescriptor(

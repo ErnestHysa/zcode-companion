@@ -101,6 +101,7 @@
     <string name="err_msg_relay_error_retrying">ZCode relay error — retrying</string>
     <string name="err_msg_unexpected_error_code">Unexpected error (code)</string>
     <string name="err_msg_desktop_rejected_pairing">The desktop rejected this pairing — generate a fresh QR code on the desktop and scan it again</string>
+    <string name="err_msg_credential_unreadable">This device can\'t read its pairing credential — unpair (Settings → bottom of the list) and pair again</string>
     <string name="err_msg_something_went_wrong">Something went wrong</string>
     <string name="err_msg_sync_problem_refreshing">Sync problem — refreshing</string>
     <string name="err_msg_network_unavailable">Network unavailable — check your connection</string>

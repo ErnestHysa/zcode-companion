@@ -51,7 +51,13 @@ class CredentialVault(
         }
         val rotated = existing != null
         val generation = if (rotated) existing.generation + 1 else 1
-        val aead = obtainAead()
+        // F-VC54-C: an unusable platform key store (wiped keystore, keyless restore)
+        // fails CLOSED as a typed value — pre-fix obtainAead()'s IllegalStateException
+        // escaped every caller and surfaced as the generic "Unexpected error" forever.
+        val aead = runCatching { obtainAead() }.getOrElse {
+            log.error("vault.seal.unavailable", "secure storage unusable: ${it.javaClass.simpleName}")
+            return SealOutcome.Unavailable("secure storage unusable: ${it.message ?: it.javaClass.simpleName}")
+        }
         val secret = CredentialSecret(passHash = link.passHash, sealedAtMs = clock())
         val sealed = aead.encrypt(json.encodeToString(CredentialSecret.serializer(), secret).encodeToByteArray(), AD_SECRET)
         val metadata = CredentialMetadata(
@@ -99,7 +105,13 @@ class CredentialVault(
      */
     fun loadSigner(preferKeystoreHmac: Boolean = false): CredentialSigner? {
         val sealed = store.read(NAME_SECRET) ?: return null
-        val aead = obtainAead()
+        // F-VC54-C: obtainAead throws when the keyset cannot be unwrapped (the master
+        // key was destroyed/wrong) — a VALUE-level null (unpaired) with the error log,
+        // never a thrown ISE (the pairing port's callers ran it OUTSIDE their try).
+        val aead = runCatching { obtainAead() }.getOrElse {
+            log.error("vault.keyset.failed", "keyset unwrap failed — treat as unpaired (fail-closed): ${it.message ?: it.javaClass.simpleName}")
+            return null
+        }
         val plaintext = runCatching { aead.decrypt(sealed, AD_SECRET) }.getOrNull()
             ?: return null.also { log.error("vault.decrypt.failed", "secret envelope undecryptable — treat as unpaired (fail-closed)") }
         val secret = json.decodeFromString(CredentialSecret.serializer(), plaintext.decodeToString())
@@ -153,7 +165,11 @@ class CredentialVault(
      */
     fun loadDirectTokenSource(endpointId: String): (() -> String)? {
         val sealed = store.read(directSecretName(endpointId)) ?: return null
-        val aead = obtainAead()
+        // F-VC54-C: same fail-closed-as-value shape as loadSigner.
+        val aead = runCatching { obtainAead() }.getOrElse {
+            log.error("vault.keyset.failed", "keyset unwrap failed — direct token unreadable (fail-closed): ${it.message ?: it.javaClass.simpleName}")
+            return null
+        }
         val plaintext = runCatching { aead.decrypt(sealed, AD_DIRECT_SECRET) }.getOrNull()
             ?: return null.also { log.error("vault.directDecrypt.failed", "token envelope undecryptable — treat as unconfigured (fail-closed)") }
         val token = plaintext.decodeToString()

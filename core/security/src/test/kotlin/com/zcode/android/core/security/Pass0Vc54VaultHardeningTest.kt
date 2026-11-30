@@ -26,10 +26,13 @@ import org.junit.Test
  */
 class Pass0Vc54VaultHardeningTest {
 
-    /** The broken platform: unwrap ALWAYS fails (the master key is gone/wrong). */
+    /** The broken platform: the keystore is GONE — every crypto op throws
+     *  (the AndroidKeyStore throws KeyStoreException/UnrecoverableKeyException when
+     *  the master key was destroyed; unwrap additionally fails as null). */
     private class BrokenKeyWrap : MasterKeyWrap {
-        override fun wrap(plain: ByteArray): ByteArray = plain
-        override fun unwrap(wrapped: ByteArray): ByteArray? = null // the failure shape
+        override fun wrap(plain: ByteArray): ByteArray =
+            throw java.security.KeyStoreException("AndroidKeyStore missing master key")
+        override fun unwrap(wrapped: ByteArray): ByteArray? = null // the load-time shape
         override fun wipe(): Boolean = true
     }
 

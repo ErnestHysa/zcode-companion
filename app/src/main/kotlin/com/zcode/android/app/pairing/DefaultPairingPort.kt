@@ -110,6 +110,15 @@ class DefaultPairingPort(
                     retryable = false,
                 )
             }
+            is SealOutcome.Unavailable -> {
+                // F-VC54-C: the typed fail-closed value (never the escaped ISE).
+                log.warn("pairing.seal.unavailable", sealOutcome.reason.take(80))
+                return failure(
+                    "This device's secure storage is unavailable — restart the phone and pair again. If it persists, unpair and pair again.",
+                    rePair = false,
+                    retryable = false,
+                )
+            }
             is SealOutcome.Rotated -> log.info("pairing.seal.rotated", "same-sid rotation (§12.7) generation=${sealOutcome.metadata.generation}")
             is SealOutcome.Created -> log.info("pairing.seal.created", "endpointId=${sealOutcome.metadata.endpointId}")
         }

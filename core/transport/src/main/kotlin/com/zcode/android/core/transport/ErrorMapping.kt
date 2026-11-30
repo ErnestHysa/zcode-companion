@@ -528,6 +528,20 @@ object ErrorMapping {
         correlation = correlation,
     )
 
+    /** F-VC54-C: the sealed credential exists but this device cannot read it anymore
+     *  (the keystore/master key was wiped or lost). USER ACTION REQUIRED — unpair and
+     *  pair again; every retry re-reads the same unreadable envelope. */
+    fun credentialUnreadable(correlation: Correlation = Correlation()) = AppError(
+        category = ErrorCategory.AUTH,
+        userMessage = "This device can't read its pairing credential — unpair (Settings → bottom of the list) and pair again",
+        messageKey = UserMessageKey.CREDENTIAL_UNREADABLE,
+        developerDiagnostic = "vault keyset/secret unreadable on this device (fail-closed unpaired)",
+        retryable = AppError.Retryable.NO,
+        recoverable = false,
+        autoRecovery = RecoveryAction.RE_PAIR,
+        correlation = correlation,
+    )
+
     fun internal(diagnostic: String, correlation: Correlation = Correlation()) = AppError(
         category = ErrorCategory.INTERNAL,
         userMessage = "Something went wrong on this device — restart the app and try again",

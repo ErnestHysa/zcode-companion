@@ -81,6 +81,7 @@
     <string name="err_msg_relay_error_retrying">ZCode 中继错误 — 正在重试</string>
     <string name="err_msg_unexpected_error_code">意外错误（代码）</string>
     <string name="err_msg_desktop_rejected_pairing">桌面端拒绝了此配对 — 请在桌面端重新生成二维码并重新扫描</string>
+    <string name="err_msg_credential_unreadable">此设备无法读取配对凭据 — 请取消配对（设置页列表底部）后重新配对</string>
     <string name="err_msg_something_went_wrong">出了点问题</string>
     <string name="err_msg_sync_problem_refreshing">同步出现问题 — 正在刷新</string>
     <string name="err_msg_network_unavailable">网络不可用 — 请检查连接</string>

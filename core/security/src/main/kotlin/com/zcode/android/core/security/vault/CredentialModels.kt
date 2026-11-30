@@ -47,6 +47,12 @@ sealed class SealOutcome {
     /** A DIFFERENT deviceSid was already sealed — MVP is single-endpoint: caller must
      *  unpair first (replace endpoint = destructive, needs explicit user action). */
     data class Conflicts(val existingSid: String) : SealOutcome()
+
+    /** F-VC54-C: the platform secure storage cannot wrap/unwrap right now (a wiped
+     *  keystore, a keyless restore) — the seal FAILED CLOSED as a value; nothing was
+     *  written. The remedy is the typed copy (restart / unpair-and-re-pair), never a
+     *  thrown ISE escaping into "Unexpected error — please retry". */
+    data class Unavailable(val reason: String) : SealOutcome()
 }
 
 /**

@@ -50,6 +50,8 @@ enum class UserMessageKey {
     UNEXPECTED_ERROR_CODE,
     /** F-VC54-G: the desktop rejected the pairing request (relay WRONG_PARAM class). */
     DESKTOP_REJECTED_PAIRING,
+    /** F-VC54-C: the sealed credential is unreadable on this device (keystore/keyset lost). */
+    CREDENTIAL_UNREADABLE,
     SOMETHING_WENT_WRONG,
     SYNC_PROBLEM_REFRESHING,
     NETWORK_UNAVAILABLE,
