@@ -222,6 +222,9 @@ class MockZCode(
         @Volatile var initialPairStatus: String? = null
         @Volatile var pairStatusMatchAfterMs: Long = -1L
 
+        /** F-VC54-D rig arm: delay (ms) before answering bootstrap-request (0 = off). */
+        @Volatile var controlResponseDelayMs: Long = 0L
+
         /**
          * FIELD (2026-10-26, vc46 S918B, relay-4): the real relay answered an
          * in-flight control request with {"type":"error","code":"DEVICE_OFFLINE"} —
@@ -1374,7 +1377,19 @@ class MockZCode(
         when ((payload["zcode_type"] as? JsonPrimitive)?.content) {
             "rpc-frame" -> handleRpcFrame(payload)
             "rpc-frame-ack" -> Unit // client acking our logical frames
-            "bootstrap-request" -> if (consumeScriptedControlError(ws, payload)) return else sendBootstrapResponse(ws, payload.str("requestId"))
+            "bootstrap-request" -> if (consumeScriptedControlError(ws, payload)) return else {
+                // F-VC54-D rig arm: script.controlResponseDelayMs holds the bootstrap
+                // answer in flight so a pin can cancel the caller mid-request.
+                val d = script.controlResponseDelayMs
+                if (d > 0) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(d)
+                        runCatching { sendBootstrapResponse(ws, payload.str("requestId")) }
+                    }
+                } else {
+                    sendBootstrapResponse(ws, payload.str("requestId"))
+                }
+            }
             "workspace-list-request" -> if (consumeScriptedControlError(ws, payload)) return else sendWorkspaceListResponse(ws, payload.str("requestId"))
             "workspace-bridge-open" -> if (consumeScriptedControlError(ws, payload)) return else handleBridgeOpen(ws, payload)
             // G67 (vc52 Phase 11): the reconnect request — the fixture flips the remote-down arm off.
