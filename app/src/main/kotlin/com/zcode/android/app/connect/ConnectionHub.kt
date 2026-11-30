@@ -898,7 +898,38 @@ class ConnectionHub(
     }
 
     private suspend fun applyBootstrap(payload: JsonObject?) {
-        val parsed = BootstrapParser.parseBootstrap(payload)
+        val bootstrap = BootstrapParser.parseBootstrap(payload)
+        var source = "bootstrap"
+        // F-VC56-A (Desktop 3.18.1): `bootstrap-response` no longer includes `tasks[]` and
+        // only carries open window tabs with raw path basenames (e.g. UUID dirs like
+        // `55fce75f-...`). Query `project.readTree` for the authoritative project names,
+        // `projectId`s, and all active tasks across the desktop, falling back gracefully
+        // to `zcode-task.listTasks` + `listPinnedTasks` on older hosts without `project`.
+        val parsed = try {
+            val treeRaw = activeTransport().projectReadTree(includeDeleted = false, includeDeletedTasks = false)
+            val tree = BootstrapParser.parseProjectTree(treeRaw)
+            if (tree.tasks.isNotEmpty() || tree.workspaces.isNotEmpty()) {
+                source = "projectTree"
+                BootstrapParser.mergeBootstrapAndProjectTree(bootstrap, tree)
+            } else {
+                bootstrap
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.debug("hub.projectTreeFallback", "${e.javaClass.simpleName}: ${e.message?.take(100)}")
+            if (bootstrap.tasks.isEmpty() && bootstrap.workspaces.isNotEmpty()) {
+                val fallbackTasks = fetchFallbackTasksFromTaskService(bootstrap.workspaces)
+                if (fallbackTasks.isNotEmpty()) {
+                    source = "zcodeTask"
+                    bootstrap.copy(tasks = fallbackTasks)
+                } else {
+                    bootstrap
+                }
+            } else {
+                bootstrap
+            }
+        }
         val activeId = activeEndpointIdRaw() ?: vault.loadMetadata()?.endpointId ?: return
         // Round-6 field fix: a RESTARTING desktop answers bootstrap with EMPTY view
         // (tasks=0 workspaces=0 — observed live between DEVICE_OFFLINE and the
@@ -928,17 +959,33 @@ class ConnectionHub(
         for (t in parsed.tasks.sortedByDescending { it.updatedAtMs }) {
             keptByTask.putIfAbsent(t.taskId, t)
         }
-        // Phase 7 field: keep the workspace menu fresh (labels + §7.11 keys).
+        // Phase 7 field + F-VC56-A: keep the workspace menu fresh (real project names + projectIds + §7.11 keys).
         if (parsed.workspaces.isNotEmpty()) {
             _workspaces.value = parsed.workspaces.map { ws ->
-                com.zcode.android.domain.model.WorkspaceOption(ws.identityKey, ws.label, ws.path)
+                com.zcode.android.domain.model.WorkspaceOption(
+                    key = ws.identityKey,
+                    label = ws.label,
+                    path = ws.path,
+                    kind = ws.kind,
+                    projectId = ws.projectId,
+                )
             }
         }
-        // G13 (vc51): the sessions-index live plane — subscribe each known workspace
-        // once per connection (existing-only: never spawns a runtime). Frames land
-        // through the scoped listen into the hub's inbound collector below.
+        // G13 (vc51) + F-VC56-A: subscribe sessions-index for open bootstrap tabs plus the
+        // most recently active workspaces (capped at 8 so large project trees don't flood).
+        val bootstrapKeys = bootstrap.workspaces.mapTo(LinkedHashSet()) { it.identityKey }
+        val recentTaskKeys = byWorkspace.entries
+            .sortedByDescending { (_, group) -> group.maxOfOrNull { it.updatedAtMs } ?: 0L }
+            .take(8)
+            .map { it.key }
+        val subscribeKeys = LinkedHashSet<String>().apply {
+            addAll(bootstrapKeys)
+            addAll(recentTaskKeys)
+        }
         for (ws in _workspaces.value) {
-            ensureSessionsIndexSubscribed(ws.path, ws.key)
+            if (ws.key in subscribeKeys || _workspaces.value.size <= 8) {
+                ensureSessionsIndexSubscribed(ws.path, ws.key)
+            }
         }
         for ((key, group) in byWorkspace) {
             if (key.isBlank()) continue
@@ -979,7 +1026,53 @@ class ConnectionHub(
         parsed.desktopAppVersion?.let { version ->
             _endpoint.value = _endpoint.value?.copy(desktopAppVersion = version)
         }
-        log.info("hub.bootstrapApplied", "tasks=${parsed.tasks.size} workspaces=${byWorkspace.size} dropped=${parsed.droppedEntries}")
+        log.info(
+            "hub.bootstrapApplied",
+            "tasks=${parsed.tasks.size} workspaces=${_workspaces.value.size} taskGroups=${byWorkspace.size} dropped=${parsed.droppedEntries} source=$source",
+        )
+    }
+
+    /**
+     * F-VC56-A fallback: when a host omits `tasks[]` from bootstrap AND does not expose
+     * `project.readTree`, query `zcode-task.listTasks` + `listPinnedTasks` per workspace.
+     */
+    private suspend fun fetchFallbackTasksFromTaskService(
+        workspaces: List<BootstrapParser.ParsedWorkspace>,
+    ): List<BootstrapParser.ParsedTask> {
+        val service = taskService()
+        val out = ArrayList<BootstrapParser.ParsedTask>()
+        for (ws in workspaces.take(12)) {
+            val path = ws.path?.takeIf { it.isNotBlank() } ?: continue
+            val identity = ws.identityKey.takeIf { it != path }
+            val active = runCatching { service.listTasks(path, identity) }.getOrDefault(emptyList())
+            val pinned = runCatching { service.listPinnedTasks(path, identity) }.getOrDefault(emptyList())
+            for ((raw, isPinned) in active.map { it to false } + pinned.map { it to true }) {
+                val id = (raw["taskId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                    ?: continue
+                val title = (raw["title"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: id
+                val status = (raw["displayStatus"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    ?: (raw["status"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                val created = (raw["createdAt"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: 0L
+                val updated = (raw["updatedAt"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() ?: created
+                val unread = (raw["unreadAt"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content?.toDoubleOrNull()?.toLong()
+                val provider = (raw["provider"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+                out += BootstrapParser.ParsedTask(
+                    taskId = id,
+                    title = title,
+                    statusWire = status,
+                    workspaceIdentityKey = ws.identityKey,
+                    workspaceLabel = ws.label,
+                    workspacePath = path,
+                    createdAtMs = created,
+                    updatedAtMs = updated,
+                    workspaceIdentityRaw = identity ?: "",
+                    pinned = isPinned || ((raw["pinned"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() == true),
+                    unreadAtMs = unread,
+                    provider = provider,
+                )
+            }
+        }
+        return out
     }
 
     /**
@@ -1066,6 +1159,12 @@ class ConnectionHub(
             ensureWorkspaceConfigCollector()
             val cfgPath = _workspaces.value.firstOrNull { it.key == task.workspace.raw }?.path
                 ?.takeIf { it.isNotBlank() } ?: taskWorkspacePath(task)
+            // F-VC56-A: track the opened conversation's workspace so Files/Git/Terminal
+            // opened from this conversation target THAT project instead of the initial bridge tab.
+            if (!cfgPath.isNullOrBlank()) {
+                val cfgIdentity = task.workspace.raw.takeIf { it != cfgPath }
+                focusedWorkspaceTarget = cfgPath to cfgIdentity
+            }
             launchWorkspaceConfigSubscribe(cfgPath, task.workspace.raw)
             log.info("hub.conversationOpen", "session=${task.taskId}")
             coordinator
@@ -1114,22 +1213,89 @@ class ConnectionHub(
         firstText: String,
         provider: String? = null,
         model: String? = null,
-    ): Boolean {
-        val wsPath = _workspaces.value.firstOrNull { it.key == workspaceKey }?.path ?: workspaceKey
-        val coordinator = commandCoordinatorOrNull() ?: return false
+        thought: String? = null,
+    ): Boolean = createTaskReturningId(workspaceKey, firstText, provider, model, thought) != null
+
+    /**
+     * F-VC56-B/C: create task returning the desktop-assigned sessionId (or "" if accepted
+     * without an id; null on refusal). Threads `thought` (modelSelection.options.reasoningLevel)
+     * and the workspace's `projectId` so Desktop 3.18.1 binds the task under the right project.
+     */
+    suspend fun createTaskReturningId(
+        workspaceKey: String,
+        firstText: String,
+        provider: String? = null,
+        model: String? = null,
+        thought: String? = null,
+    ): String? {
+        val ws = _workspaces.value.firstOrNull { it.key == workspaceKey || it.path == workspaceKey }
+        val wsPath = ws?.path ?: workspaceKey
+        val coordinator = commandCoordinatorOrNull() ?: return null
         // F-CHAT-FOCUS4 (field 2026-10-27, vc50 S23): the workspace IDENTITY must ride
         // the create wire. With identity=null the desktop stored the created task's
         // address with workspaceIdentity=undefined, and every later list mutation
         // (delete/archive — strict equality on taskId+workspacePath+workspaceIdentity)
         // refused with "matches=0": the task could be created but never removed.
-        val outcome = coordinator.createSession(wsPath, workspaceKey, firstText, provider, model)
-        val created = outcome is com.zcode.android.data.session.CommandCoordinator.Outcome.Accepted
+        val outcome = coordinator.createSession(
+            workspacePath = wsPath,
+            workspaceIdentity = ws?.key ?: workspaceKey,
+            firstText = firstText,
+            provider = provider,
+            model = model,
+            thought = thought,
+            projectId = ws?.projectId,
+        )
+        val created = outcome as? com.zcode.android.data.session.CommandCoordinator.Outcome.Accepted
+        val failed = outcome as? com.zcode.android.data.session.CommandCoordinator.Outcome.Failed
         log.info(
             "hub.createTask",
-            "workspace=${workspaceKey.take(24)} outcome=${outcome.javaClass.simpleName}",
+            "workspace=${workspaceKey.take(24)} projectId=${ws?.projectId?.take(12) ?: "none"} " +
+                "thought=${thought ?: "default"} outcome=${outcome.javaClass.simpleName}" +
+                (failed?.ack?.let { " reason=${it.reasonCode ?: it.status} msg=${it.message?.take(80)}" } ?: ""),
         )
-        if (created) refreshTasks()
-        return created
+        if (created == null) return null
+        val sessionId = com.zcode.android.data.session.CommandCoordinator.createdSessionId(created.ack)
+        refreshTasks()
+        return sessionId ?: ""
+    }
+
+    /**
+     * F-VC56-B: create a scratch workspace directory via `file.createScratchWorkspace`
+     * and register it as a named desktop project via `project.saveProject` (mirroring
+     * Desktop 3.18.1's `Ljt` helper) so it shows up with its real name on Mac & phone.
+     */
+    suspend fun createScratchWorkspace(name: String): String? {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return null
+        val path = try {
+            viewerTools().createScratchWorkspace(cleanName)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("hub.scratchCreate", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            return null
+        } ?: return null
+        val savedProjectId = try {
+            val saved = viewerTools().projectSave(cleanName, listOf(path), path)
+            (saved["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Older hosts (<3.18) have no `project` channel — the directory itself still works.
+            log.debug("hub.scratchSaveProject", "${e.javaClass.simpleName}: ${e.message?.take(100)}")
+            null
+        }
+        val option = com.zcode.android.domain.model.WorkspaceOption(
+            key = path,
+            label = cleanName,
+            path = path,
+            kind = "local",
+            projectId = savedProjectId,
+        )
+        if (_workspaces.value.none { it.key == path || it.path == path }) {
+            _workspaces.value = listOf(option) + _workspaces.value
+        }
+        return path
     }
 
     /**
@@ -1294,8 +1460,47 @@ class ConnectionHub(
     fun checkpoints(): com.zcode.android.data.session.GitCheckpointClient =
         checkpointClients.getOrPut(activeTransport()) { com.zcode.android.data.session.GitCheckpointClient(activeTransport()) }
 
+    /** F-VC56-A: workspace of the most recently opened conversation (null → bridge default). */
+    @Volatile private var focusedWorkspaceTarget: Pair<String?, String?>? = null
+
     /** The connected workspace target for git/files (§7.11); null when disconnected. */
-    fun activeWorkspaceTarget(): Pair<String?, String?>? = activeTransport().activeWorkspaceTarget
+    fun activeWorkspaceTarget(): Pair<String?, String?>? =
+        focusedWorkspaceTarget ?: activeTransport().activeWorkspaceTarget
+
+    /**
+     * F-VC56-A: resolve the exact `(workspacePath, workspaceIdentity)` for a specific task
+     * (so multi-project mutations like delete/rename/archive/pin/unread/resume/move target
+     * THAT task's own project instead of the initial bridge tab).
+     */
+    suspend fun workspaceTargetForTask(taskId: String): Pair<String, String?>? {
+        val task = currentTasks().firstOrNull { it.taskId == taskId }
+        if (task != null) {
+            val ws = _workspaces.value.firstOrNull { it.key == task.workspace.raw }
+            val path = ws?.path?.takeIf { it.isNotBlank() } ?: task.workspace.raw
+            val identity = task.workspace.raw.takeIf { it != path }
+            return path to identity
+        }
+        val active = activeWorkspaceTarget() ?: return null
+        val path = active.first?.takeIf { it.isNotBlank() } ?: return null
+        return path to active.second
+    }
+
+    /** F-VC56-A: all known `(workspacePath, workspaceIdentity)` scopes across desktop projects. */
+    fun allWorkspaceScopes(): List<Pair<String, String?>> {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<Pair<String, String?>>()
+        fun add(path: String?, identity: String?) {
+            val cleanPath = path?.takeIf { it.isNotBlank() } ?: return
+            val cleanIdentity = identity?.trim()?.takeIf { it.isNotEmpty() && it != cleanPath }
+            val key = cleanIdentity ?: cleanPath
+            if (seen.add(key)) out += cleanPath to cleanIdentity
+        }
+        for (ws in _workspaces.value) {
+            add(ws.path, ws.key)
+        }
+        activeWorkspaceTarget()?.let { (p, i) -> add(p, i) }
+        return out
+    }
 
     /** Approvals-inbox observation source (open interactions across tasks). */
     fun interactionsStore(): com.zcode.android.domain.repo.InteractionRepository = interactions
@@ -1635,6 +1840,7 @@ class ConnectionHub(
         interactionCoordinator = null
         commandCoordinator = null
         openedSessions.clear()
+        focusedWorkspaceTarget = null
         managersVersion.value++
         lastReportedPhase = null
         // The catalog is endpoint-scoped (§11.2): a switch/unpair drops it.

@@ -32,16 +32,32 @@ import kotlinx.coroutines.CancellationException
 class DefaultUsagePort(
     private val hub: ConnectionHub,
 ) : UsagePort {
-    override suspend fun codingPlanUsage(range: String, timeZone: String?): com.zcode.android.domain.model.CodingPlanUsageSnapshot? =
-        try {
-            // App-level (the account lives on the desktop) — the same rule as appUsage.
-            hub.viewerTools().codingPlanUsage(range, timeZone)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+    override suspend fun codingPlanUsage(range: String, timeZone: String?): com.zcode.android.domain.model.CodingPlanUsageSnapshot? {
+        // F-VC56-D (Desktop 3.18.1): `getCodingPlanUsageSnapshot` enforces
+        // `if (!Hm(preferredProviderId)) throw "no_bigmodel_api_key"`. Try Global Z.ai
+        // and China BigModel coding-plan descriptors (matching DefaultCodingPlanPort),
+        // then fall back to the bare request for legacy/mock hosts.
+        val tools = hub.viewerTools()
+        for (providerId in listOf("account:zai-individual-coding-plan", "account:bigmodel-individual-coding-plan")) {
+            val access = accountAccessFromProviderId(providerId, entitled = true)
+            val snap = try {
+                tools.codingPlanUsage(range, timeZone, providerId, access)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (snap != null) return snap
+        }
+        return try {
+            tools.codingPlanUsage(range, timeZone)
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             hub.log.warn("usageport.planUsage", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
             null // the section hides (its honest-fault contract)
         }
+    }
 
     override suspend fun appUsage(range: String): UsagePort.Result {
         // Usage is app-level, not workspace-scoped — it needs a connected transport,
@@ -695,27 +711,66 @@ class DefaultMemoryPort(
     private val filesPort: FilesPort,
 ) : MemoryPort {
 
+    /**
+     * Maps listed file paths to `(workspaceId, fileName)` when loaded through Desktop
+     * 3.18.1's native `memory` channel (`memory.listProjectMemories` / `readProjectMemoryFile`).
+     */
+    private val channelRefByPath = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+
     private fun workspacePath(): String? {
-        // The conversation-discovered target first; the BOOTSTRAP's received
-        // workspaces on a fresh process (the exit-gate leg caught: after a relaunch
-        // the target is null until a conversation runs bridge discovery, while the
-        // bootstrap view already carries the workspace path).
         hub.activeWorkspaceTarget()?.first?.takeIf { it.isNotEmpty() }?.let { return it }
         return hub.workspaces.value.firstOrNull()?.path?.takeIf { it.isNotEmpty() }
     }
 
     private fun projectsRoot(): String? {
         val ws = workspacePath() ?: return null
-        // /Users/ernest/Desktop/x -> /Users/ernest (the desktop home; the root the
-        // desktop's homedir()-based memory tree lives under). BEFORE-LAST: the first
-        // slash of an ABSOLUTE path yields an empty prefix (the exit-gate leg caught
-        // the memory tree faulting on every fresh process).
-        val home = ws.trimEnd('/').substringBeforeLast('/', missingDelimiterValue = ws)
-        if (home.isEmpty() || home == ws) return null
+        val home = deriveHomeDirectory(ws) ?: return null
         return "$home/.zcode/cli/memories/projects"
     }
 
     override suspend fun snapshot(): MemoryPort.Snapshot {
+        // F-VC56-D (Desktop 3.18.1): prefer the real exposed `memory` channel
+        // (`memory.listProjectMemories`) — works regardless of active workspace path
+        // and never suffers from `$HOME` guessing bugs on `.zcode/workspace/<uuid>`.
+        try {
+            val raw = hub.viewerTools().memoryListProjectMemories()
+            val arr = raw["workspaces"] as? kotlinx.serialization.json.JsonArray
+            if (arr != null) {
+                val out = ArrayList<MemoryPort.WorkspaceMemories>()
+                channelRefByPath.clear()
+                for (el in arr.take(MAX_WORKSPACES)) {
+                    val o = el as? JsonObject ?: continue
+                    val id = (o["id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: continue
+                    val label = (o["label"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: id
+                    val files = (o["files"] as? kotlinx.serialization.json.JsonArray)
+                        ?.mapNotNull { fe ->
+                            val fo = fe as? JsonObject ?: return@mapNotNull null
+                            val name = (fo["name"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                                ?: return@mapNotNull null
+                            val path = (fo["path"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                                ?: "$id/$name"
+                            val size = (fo["size"] as? JsonPrimitive)?.content?.toLongOrNull()
+                            channelRefByPath[path] = id to name
+                            MemoryPort.MemoryFile(path = path, name = name, sizeBytes = size)
+                        }
+                        ?.take(MAX_FILES_PER_WORKSPACE)
+                        ?: emptyList()
+                    out += MemoryPort.WorkspaceMemories(
+                        dir = id,
+                        label = label,
+                        files = files,
+                        indexMissing = files.none { it.name == "MEMORY.md" },
+                    )
+                }
+                return MemoryPort.Snapshot(out, null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            hub.log.debug("memoryport.channelFallback", "${e.javaClass.simpleName}: ${e.message?.take(100)}")
+        }
+
+        // Fallback for older hosts (<3.18) without `memory.listProjectMemories`.
         val root = projectsRoot()
             ?: return MemoryPort.Snapshot(null, "memory is unavailable without an active workspace")
         val dirs = filesPort.list(root)
@@ -737,14 +792,51 @@ class DefaultMemoryPort(
     }
 
     override suspend fun readText(path: String): MemoryPort.TextPage {
+        val ref = channelRefByPath[path]
+        if (ref != null) {
+            try {
+                val obj = hub.viewerTools().memoryReadProjectMemoryFile(ref.first, ref.second)
+                val content = (obj["content"] as? JsonPrimitive)?.content ?: ""
+                val bytes = content.toByteArray(Charsets.UTF_8).size.toLong()
+                return MemoryPort.TextPage(content = content, totalBytes = bytes, truncated = false, error = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message ?: "unreadable"
+                val tooLarge = msg.contains("5 MiB", ignoreCase = true) || msg.contains("preview limit", ignoreCase = true)
+                if (tooLarge) {
+                    return MemoryPort.TextPage(content = "", totalBytes = MemoryPort.MAX_PREVIEW_BYTES, truncated = true, error = null)
+                }
+                hub.log.warn("memoryport.readChannel", "${e.javaClass.simpleName}: ${msg.take(120)}")
+                return MemoryPort.TextPage(content = null, totalBytes = null, truncated = false, error = msg)
+            }
+        }
         val page = filesPort.readText(path, 0L, MemoryPort.MAX_PREVIEW_BYTES)
         val slice = page.slice
         return MemoryPort.TextPage(slice?.content, slice?.totalBytes, slice?.truncated ?: false, page.error)
     }
 
-    private companion object {
+    internal companion object {
         /** Bounded fetches (INV-5): the viewer never walks unbounded trees. */
         const val MAX_WORKSPACES = 20
         const val MAX_FILES_PER_WORKSPACE = 50
+
+        /**
+         * F-VC56-D: derive desktop `$HOME` accurately for legacy file-channel fallback.
+         * Previously `.substringBeforeLast('/')` on `/Users/ernest/.zcode/workspace/<uuid>`
+         * produced `/Users/ernest/.zcode/workspace` → ENOENT on `.../workspace/.zcode/cli/...`.
+         */
+        internal fun deriveHomeDirectory(workspacePath: String): String? {
+            val clean = workspacePath.trimEnd('/')
+            if (clean.isEmpty()) return null
+            val zcodeIdx = clean.indexOf("/.zcode/")
+            if (zcodeIdx > 0) return clean.substring(0, zcodeIdx)
+            val segments = clean.split('/').filter { it.isNotEmpty() }
+            if (clean.startsWith("/") && segments.size >= 2 && (segments[0] == "Users" || segments[0] == "home")) {
+                return "/${segments[0]}/${segments[1]}"
+            }
+            val parent = clean.substringBeforeLast('/', missingDelimiterValue = clean)
+            return parent.takeIf { it.isNotEmpty() && it != clean }
+        }
     }
 }

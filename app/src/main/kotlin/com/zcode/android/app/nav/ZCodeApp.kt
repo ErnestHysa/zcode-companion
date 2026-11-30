@@ -414,7 +414,24 @@ fun ZCodeApp(
                 onOpenApprovals = { container.log.info("nav.approvals", "open"); nav.navigate(Routes.APPROVALS) },
                 onCreateTask = { key, text, provider, model ->
                     container.log.info("tasks.create", "workspace=${key.take(24)} model=${(provider ?: "default") + "/" + (model ?: "default")}")
-                    scope.launch { tasksVm.createTaskAndWait(key, text, provider, model) }
+                    scope.launch {
+                        val sessionId = tasksVm.createTaskReturningId(key, text, provider, model)
+                        if (!sessionId.isNullOrBlank()) {
+                            if (workbenchOn) workbenchTaskId = sessionId else nav.openConversation(sessionId)
+                        }
+                    }
+                },
+                onCreateTaskWithThought = { key, text, provider, model, thought ->
+                    container.log.info(
+                        "tasks.create",
+                        "workspace=${key.take(24)} model=${(provider ?: "default") + "/" + (model ?: "default")} thought=${thought ?: "default"}",
+                    )
+                    scope.launch {
+                        val sessionId = tasksVm.createTaskReturningId(key, text, provider, model, thought)
+                        if (!sessionId.isNullOrBlank()) {
+                            if (workbenchOn) workbenchTaskId = sessionId else nav.openConversation(sessionId)
+                        }
+                    }
                 },
                 workspaces = taskState.workspaces,
                 creatingTask = taskState.creatingTask,
@@ -425,16 +442,26 @@ fun ZCodeApp(
                 onCreateRequestConsumed = { createRequested = false },
                 // Phase 4B (A3.2): open-session-from-run lands on the run's session.
                 onOpenTaskId = { id -> container.log.info("tasks.openRun", "task=${id.take(24)}"); nav.openConversation(id) },
-                // Phase 4C (C7): scratch create — resolve `{name}` → `{path}` (createScratchWorkspace),
-                // then the SAME createTaskAndWait against the returned path.
+                // Phase 4C (C7) + F-VC56-B/C: scratch workspace + task creation owned by TasksViewModel
+                // so a refusal surfaces a visible createNotice (never silent) and a success opens the session.
                 onCreateScratchTask = { name, text, provider, model ->
                     scope.launch {
                         container.log.info("tasks.scratch", "name=${name.take(24)}")
-                        val path = container.tasksPort.createScratchWorkspace(name)
-                        if (path != null) {
-                            tasksVm.createTaskAndWait(path, text, provider, model)
-                        } else {
-                            container.log.warn("tasks.scratch", "createScratchWorkspace refused — nothing created")
+                        val sessionId = tasksVm.createScratchTaskReturningId(name, text, provider, model)
+                        if (!sessionId.isNullOrBlank()) {
+                            if (workbenchOn) workbenchTaskId = sessionId else nav.openConversation(sessionId)
+                        }
+                    }
+                },
+                onCreateScratchTaskWithThought = { name, text, provider, model, thought ->
+                    scope.launch {
+                        container.log.info(
+                            "tasks.scratch",
+                            "name=${name.take(24)} model=${(provider ?: "default") + "/" + (model ?: "default")} thought=${thought ?: "default"}",
+                        )
+                        val sessionId = tasksVm.createScratchTaskReturningId(name, text, provider, model, thought)
+                        if (!sessionId.isNullOrBlank()) {
+                            if (workbenchOn) workbenchTaskId = sessionId else nav.openConversation(sessionId)
                         }
                     }
                 },
@@ -683,6 +710,8 @@ private fun TasksRoute(
     onCreateRequestConsumed: () -> Unit = {},
     onOpenTaskId: (String) -> Unit = {},
     onCreateScratchTask: (name: String, firstText: String, provider: String?, model: String?) -> Unit = { _, _, _, _ -> },
+    onCreateTaskWithThought: ((workspaceKey: String, firstText: String, provider: String?, model: String?, thought: String?) -> Unit)? = null,
+    onCreateScratchTaskWithThought: ((name: String, firstText: String, provider: String?, model: String?, thought: String?) -> Unit)? = null,
     /**
      * G61 (vc52 Phase 13): the list-detail workbench (≥600 dp). Non-null = the
      * detail pane hosts that task's conversation IN PLACE (no navigation); the
@@ -731,6 +760,7 @@ private fun TasksRoute(
         openApprovals = openApprovals,
         onOpenApprovals = onOpenApprovals,
         onCreateTask = onCreateTask,
+        onCreateTaskWithThought = onCreateTaskWithThought,
         modelPicker = { current, onPick, onDismiss ->
             // B1 (Phase 3A): the create-task SHEET hosts the shared picker BODY inline —
             // never a second sheet stacked on it (the live E2/F3 "grey skeleton").
@@ -750,6 +780,26 @@ private fun TasksRoute(
                 emptyTag = "composer_model_picker_empty",
             )
         },
+        modelPickerWithThought = { current, currentThought, onPick, onDismiss ->
+            // F-VC56-C: ModelPickerContent now reads per-model `reasoningLevels` from
+            // Desktop 3.18.1's `model-selection.getView`, revealing thinking-level chips
+            // inline under the tapped model and forwarding the chosen level into `createSession`.
+            com.zcode.android.features.conversation.ui.ModelPickerContent(
+                current = current,
+                currentThought = currentThought,
+                thoughtLevels = emptyList(),
+                modelOptionsProvider = {
+                    val tools = container.hub.phase9()
+                    runCatching { tools.modelOptions() }.getOrDefault(emptyList())
+                },
+                onPick = onPick,
+                onDismiss = onDismiss,
+                title = stringResource(com.zcode.android.features.conversation.R.string.composer_model_picker_title),
+                rowTagPrefix = "composer_model_row_",
+                titleTag = "composer_model_picker_title",
+                emptyTag = "composer_model_picker_empty",
+            )
+        },
         workspaces = workspaces,
         creatingTask = creatingTask,
         createNotice = createNotice,
@@ -762,6 +812,7 @@ private fun TasksRoute(
         onCreateRequestConsumed = onCreateRequestConsumed,
         onOpenTaskId = onOpenTaskId,
         onCreateScratchTask = onCreateScratchTask,
+        onCreateScratchTaskWithThought = onCreateScratchTaskWithThought,
         // F5-WIRE (Phase 5A discovery): the Phase-4D lifecycle + search callbacks were never
         // passed here — the menu and confirms rendered, the confirmed actions were no-ops.
         onDeleteTask = vm::deleteTask,

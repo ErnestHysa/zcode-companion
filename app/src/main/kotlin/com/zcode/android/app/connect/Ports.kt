@@ -81,10 +81,10 @@ class DefaultTasksPort(
     override fun observeSessionsIndex(): Flow<Map<String, com.zcode.android.domain.model.SessionIndexEntry>> =
         hub.sessionsIndex
 
-    /** Phase 4C (C7): the scratch workspace — `{name}` → `{path}` (null = refused). */
+    /** Phase 4C (C7) + F-VC56-B: scratch workspace + Desktop 3.18.1 project registration. */
     override suspend fun createScratchWorkspace(name: String): String? =
         try {
-            hub.viewerTools().createScratchWorkspace(name)
+            hub.createScratchWorkspace(name)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -95,10 +95,9 @@ class DefaultTasksPort(
     // ---------------------------------------------------------------- Phase 4D (L6.3+J4 / H1.1)
 
     override suspend fun deleteTask(taskId: String): Boolean {
-        val target = hub.activeWorkspaceTarget() ?: return false
-        val ws = target.first ?: return false
+        val (ws, identity) = hub.workspaceTargetForTask(taskId) ?: return false
         return try {
-            hub.taskService().deleteTask(ws, target.second, taskId)
+            hub.taskService().deleteTask(ws, identity, taskId)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -109,10 +108,9 @@ class DefaultTasksPort(
     }
 
     override suspend fun renameTask(taskId: String, title: String): Boolean {
-        val target = hub.activeWorkspaceTarget() ?: return false
-        val ws = target.first ?: return false
+        val (ws, identity) = hub.workspaceTargetForTask(taskId) ?: return false
         return try {
-            hub.taskService().renameTask(ws, target.second, taskId, title)
+            hub.taskService().renameTask(ws, identity, taskId, title)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -123,10 +121,9 @@ class DefaultTasksPort(
     }
 
     override suspend fun setTaskArchived(taskId: String, archived: Boolean): Boolean {
-        val target = hub.activeWorkspaceTarget() ?: return false
-        val ws = target.first ?: return false
+        val (ws, identity) = hub.workspaceTargetForTask(taskId) ?: return false
         return try {
-            hub.taskService().archiveTask(ws, target.second, taskId, archived)
+            hub.taskService().archiveTask(ws, identity, taskId, archived)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -137,12 +134,12 @@ class DefaultTasksPort(
     }
 
     override suspend fun searchTasks(query: String, limit: Int): com.zcode.android.features.tasks.port.TaskSearchResult {
-        val target = hub.activeWorkspaceTarget()
-            ?: return com.zcode.android.features.tasks.port.TaskSearchResult(emptyList(), 0, false)
-        val ws = target.first
-            ?: return com.zcode.android.features.tasks.port.TaskSearchResult(emptyList(), 0, false)
+        val scopes = hub.allWorkspaceScopes()
+        if (scopes.isEmpty()) {
+            return com.zcode.android.features.tasks.port.TaskSearchResult(emptyList(), 0, false)
+        }
         return try {
-            val result = hub.taskService().searchTasks(ws, target.second, query, limit)
+            val result = hub.taskService().searchTasksAcross(scopes, query, limit)
             com.zcode.android.features.tasks.port.TaskSearchResult(
                 hits = result.items.map { com.zcode.android.features.tasks.port.TaskSearchHit(it.taskId, it.title, it.snippets.firstOrNull()) },
                 total = result.total,
@@ -163,6 +160,14 @@ class DefaultTasksPort(
         model: String?,
     ): Boolean = hub.createTask(workspaceKey, firstText, provider, model)
 
+    override suspend fun createTaskReturningId(
+        workspaceKey: String,
+        firstText: String,
+        provider: String?,
+        model: String?,
+        thought: String?,
+    ): String? = hub.createTaskReturningId(workspaceKey, firstText, provider, model, thought)
+
     override fun retryConnection() = hub.retry()
 
     // ---------------------------------------------------------------- Phase 5A (A3.8–A3.10)
@@ -181,22 +186,50 @@ class DefaultTasksPort(
         }
     }
 
+    /** F-VC56-A: task-targeted guarded call resolving THAT task's own project workspace. */
+    private suspend fun <T> guardedForTask(tag: String, taskId: String, block: suspend (ws: String, identity: String?) -> T): T? {
+        val (ws, identity) = hub.workspaceTargetForTask(taskId) ?: return null
+        return try {
+            block(ws, identity)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            hub.log.warn("tasksport.$tag", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            null
+        }
+    }
+
     override suspend fun setTaskPinned(taskId: String, pinned: Boolean): Boolean =
-        guarded("pin") { ws, id -> hub.taskService().setTaskPinned(ws, id, taskId, pinned); true } ?: false
+        guardedForTask("pin", taskId) { ws, id -> hub.taskService().setTaskPinned(ws, id, taskId, pinned); true } ?: false
 
     override suspend fun setTaskUnread(taskId: String, unread: Boolean, expectedUnreadAt: Long?): Boolean =
-        guarded("unread") { ws, id -> hub.taskService().setTaskUnread(ws, id, taskId, unread, expectedUnreadAt); true } ?: false
+        guardedForTask("unread", taskId) { ws, id -> hub.taskService().setTaskUnread(ws, id, taskId, unread, expectedUnreadAt); true } ?: false
 
     override suspend fun resumeTask(taskId: String): Boolean =
-        guarded("resume") { ws, id -> hub.taskService().resumeTask(ws, id, taskId); true } ?: false
+        guardedForTask("resume", taskId) { ws, id -> hub.taskService().resumeTask(ws, id, taskId); true } ?: false
 
-    override suspend fun listArchivedTasks(): List<com.zcode.android.domain.model.TaskMeta>? =
-        guarded("archived") { ws, id ->
-            hub.taskService().listArchivedTasks(ws, id).mapNotNull(com.zcode.android.domain.model.TaskMeta::decode)
+    override suspend fun listArchivedTasks(): List<com.zcode.android.domain.model.TaskMeta>? {
+        val scopes = hub.allWorkspaceScopes()
+        if (scopes.isEmpty()) return null
+        var anyOk = false
+        val byId = LinkedHashMap<String, com.zcode.android.domain.model.TaskMeta>()
+        for ((ws, id) in scopes) {
+            try {
+                val metas = hub.taskService().listArchivedTasks(ws, id)
+                    .mapNotNull(com.zcode.android.domain.model.TaskMeta::decode)
+                anyOk = true
+                for (m in metas) byId.putIfAbsent(m.taskId, m)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                hub.log.warn("tasksport.archived", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            }
         }
+        return if (anyOk) byId.values.sortedByDescending { it.updatedAtMs } else null
+    }
 
     override suspend fun deleteArchivedTask(taskId: String): Boolean =
-        guarded("deleteArchived") { ws, id -> hub.taskService().deleteArchivedTask(ws, id, taskId); true } ?: false
+        guardedForTask("deleteArchived", taskId) { ws, id -> hub.taskService().deleteArchivedTask(ws, id, taskId); true } ?: false
 
     override suspend fun listGroupedView(): List<com.zcode.android.domain.model.GroupedTaskNode>? =
         guarded("groups") { ws, id ->
@@ -226,14 +259,14 @@ class DefaultTasksPort(
     /**
      * G102: the ONE move write — read() for the task's CURRENT parent (the desktop
      * validates the source itself: task-group.stale-source) then move({node,
-     * sourceGroupId, groupId}). The ref carries the ACTIVE target's path/identity
-     * (the legacy ref's fields) + the hostId the task-groups schema derives.
+     * sourceGroupId, groupId}). The ref carries the TASK's own path/identity
+     * (F-VC56-A multi-project resolution) + the hostId the task-groups schema derives.
      */
     override suspend fun moveTaskToGroup(taskId: String, groupId: String?): Boolean =
-        guarded("moveToGroup") { ws, id ->
+        guardedForTask("moveToGroup", taskId) { ws, id ->
             val service = hub.taskService()
             val snapshot = service.taskGroupsRead()
-            if (groupId != null && snapshot.groups.none { it.id == groupId }) return@guarded false
+            if (groupId != null && snapshot.groups.none { it.id == groupId }) return@guardedForTask false
             val sourceGroupId = snapshot.members.firstOrNull { it.taskId == taskId }?.groupId
             service.taskGroupsMove(
                 task = service.taskGroupRef(ws, id, taskId),

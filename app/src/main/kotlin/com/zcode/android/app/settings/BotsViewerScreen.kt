@@ -109,15 +109,18 @@ fun BotsViewerScreen(
                         val bots = result?.bots ?: return@Column
                         detailBot?.let { bot ->
                             ViewerDetailSheet(
-                                title = bot.botId,
+                                title = bot.displayName ?: bot.botId,
                                 tag = "bot_detail_sheet",
-                                fields = listOf(
-                                    ViewerDetailField(stringResource(R.string.viewer_detail_provider), bot.provider),
-                                    ViewerDetailField(stringResource(R.string.viewer_detail_mode), bot.mode),
-                                    ViewerDetailField(stringResource(R.string.viewer_detail_workspace), bot.workspacePath),
-                                    ViewerDetailField(stringResource(R.string.viewer_detail_task), bot.activeTaskId),
-                                    ViewerDetailField(stringResource(R.string.viewer_detail_enabled), bot.enabled.toString()),
-                                ),
+                                fields = buildList {
+                                    if (bot.displayName != null) {
+                                        add(ViewerDetailField("ID", bot.botId))
+                                    }
+                                    add(ViewerDetailField(stringResource(R.string.viewer_detail_provider), bot.provider))
+                                    add(ViewerDetailField(stringResource(R.string.viewer_detail_mode), bot.mode))
+                                    add(ViewerDetailField(stringResource(R.string.viewer_detail_workspace), bot.workspacePath))
+                                    add(ViewerDetailField(stringResource(R.string.viewer_detail_task), bot.activeTaskId))
+                                    add(ViewerDetailField(stringResource(R.string.viewer_detail_enabled), bot.enabled.toString()))
+                                },
                                 onDismiss = { detailBot = null },
                             )
                         }
@@ -153,7 +156,7 @@ private fun BotLine(bot: com.zcode.android.domain.model.SlashCatalogExtras.BotEn
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                bot.botId,
+                bot.displayName ?: bot.botId,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

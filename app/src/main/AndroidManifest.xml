@@ -98,6 +98,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.zcode.android.action.NOTIFICATION_DECISION" />
+                <action android:name="com.zcode.android.action.STOP_LIVE_CONNECTION" />
             </intent-filter>
         </receiver>
         <!-- §25.3: WorkManager runs the default initializer (periodic auto-reconnect

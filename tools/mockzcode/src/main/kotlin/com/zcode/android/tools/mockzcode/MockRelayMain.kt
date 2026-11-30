@@ -325,6 +325,15 @@ fun main() {
     if (System.getenv("MOCK_V2_AUTO_APPROVE_OAUTH") != null) {
         mock.script.v2AutoApproveOAuth = true
     }
+    if (System.getenv("MOCK_STRICT_DESKTOP_3181") != null) {
+        mock.script.strictDesktop3181 = true
+        mock.script.projectTree = desktop3181ProjectTreeSeed()
+        mock.script.botsList = desktop3181BotsSeed()
+        mock.script.memoryWorkspaces = desktop3181MemoryWorkspacesSeed()
+        mock.script.memoryFiles["android-native-deadbeef12345678/MEMORY.md"] =
+            "# Android Native Memory\n- Relay V2 + Desktop 3.18.1 parity verified."
+        mock.script.codingPlanUsageSnapshot = codingPlanUsageRigSeed()
+    }
     if (System.getenv("MOCK_APPROVAL") != null) {
         mock.setPendingApproval("Bash", nonceId("mock-approval-1", genNonce))
     }
@@ -1854,6 +1863,7 @@ internal fun armTasksManyRig(mock: MockZCode) {
     models: List<String>,
     badge: String? = null,
     modelBadges: Map<String, String> = emptyMap(),
+    reasoningLevels: Map<String, List<String>> = emptyMap(),
 ): JsonObject = JsonObject(
     buildMap {
         put("providerId", JsonPrimitive(id))
@@ -1866,7 +1876,30 @@ internal fun armTasksManyRig(mock: MockZCode) {
                     JsonObject(
                         buildMap {
                             put("modelId", JsonPrimitive(m))
-                            modelBadges[m]?.let { put("config", JsonObject(mapOf("badgeLabel" to JsonPrimitive(it)))) }
+                            val mb = modelBadges[m]
+                            val levels = reasoningLevels[m]
+                            if (mb != null || levels != null) {
+                                put(
+                                    "config",
+                                    JsonObject(
+                                        buildMap {
+                                            mb?.let { put("badgeLabel", JsonPrimitive(it)) }
+                                            levels?.let { lvls ->
+                                                put(
+                                                    "optionSpecs",
+                                                    JsonObject(
+                                                        mapOf(
+                                                            "reasoningLevel" to JsonObject(
+                                                                mapOf("values" to JsonArray(lvls.map { JsonPrimitive(it) })),
+                                                            ),
+                                                        ),
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                    ),
+                                )
+                            }
                         },
                     )
                 },
@@ -1879,10 +1912,145 @@ private fun defaultModelSelection(): JsonObject = JsonObject(
     mapOf(
         "providers" to JsonArray(
             listOf(
-                provider("zai", "Z.ai", listOf("glm-5.1", "glm-5.1-air", "glm-5.1-flash"), badge = "Default", modelBadges = mapOf("glm-5.1-flash" to "Preview")),
+                provider(
+                    "zai",
+                    "Z.ai",
+                    listOf("glm-5.3-flash", "glm-5.1", "glm-5.1-air", "glm-5.1-flash"),
+                    badge = "Default",
+                    modelBadges = mapOf("glm-5.1-flash" to "Preview"),
+                    reasoningLevels = mapOf(
+                        "glm-5.3-flash" to listOf("off", "low", "medium", "high", "max"),
+                        "glm-5.1" to listOf("low", "medium", "high", "max"),
+                    ),
+                ),
                 provider("openai-compat", "OpenAI-compatible", listOf("glm-4.6")),
             ),
         ),
+    ),
+)
+
+/** F-VC56 rig seed (MOCK_STRICT_DESKTOP_3181): mimics real Desktop 3.18.1 `project.readTree`. */
+private fun desktop3181ProjectTreeSeed(): JsonObject {
+    val now = System.currentTimeMillis()
+    return buildJsonObject {
+        put(
+            "projects",
+            JsonArray(
+                listOf(
+                    buildJsonObject {
+                        put("id", JsonPrimitive("55fce75f-33e2-4ae1-83ac-5a22ec3ddb12"))
+                        put("hostId", JsonPrimitive("local"))
+                        put("name", JsonPrimitive("PokemonFAN"))
+                        put("position", JsonPrimitive(0))
+                        put("deleted", JsonPrimitive(false))
+                        put(
+                            "roots",
+                            JsonArray(
+                                listOf(
+                                    buildJsonObject {
+                                        put("rootPath", JsonPrimitive("/Users/mock/.zcode/workspace/55fce75f-33e2-4ae1-83ac-5a22ec3ddb12"))
+                                        put("position", JsonPrimitive(0))
+                                        put("isPrimary", JsonPrimitive(true))
+                                    },
+                                ),
+                            ),
+                        )
+                    },
+                    buildJsonObject {
+                        put("id", JsonPrimitive("proj-android-native"))
+                        put("hostId", JsonPrimitive("local"))
+                        put("name", JsonPrimitive("android-native"))
+                        put("position", JsonPrimitive(1))
+                        put("deleted", JsonPrimitive(false))
+                        put(
+                            "roots",
+                            JsonArray(
+                                listOf(
+                                    buildJsonObject {
+                                        put("rootPath", JsonPrimitive("/synthetic/ws-one"))
+                                        put("position", JsonPrimitive(0))
+                                        put("isPrimary", JsonPrimitive(true))
+                                    },
+                                ),
+                            ),
+                        )
+                    },
+                ),
+            ),
+        )
+        put(
+            "tasks",
+            JsonArray(
+                listOf(
+                    buildJsonObject {
+                        put("taskId", JsonPrimitive("synth-task-1"))
+                        put("workspacePath", JsonPrimitive("/synthetic/ws-one"))
+                        put("title", JsonPrimitive("Android Relay V2 Integration"))
+                        put("status", JsonPrimitive("completed"))
+                        put("createdAt", JsonPrimitive(now - 600_000L))
+                        put("updatedAt", JsonPrimitive(now - 60_000L))
+                        put("pinned", JsonPrimitive(false))
+                        put("archived", JsonPrimitive(false))
+                        put("projectId", JsonPrimitive("proj-android-native"))
+                        put("hostId", JsonPrimitive("local"))
+                    },
+                    buildJsonObject {
+                        put("taskId", JsonPrimitive("poke-task-1"))
+                        put("workspacePath", JsonPrimitive("/Users/mock/.zcode/workspace/55fce75f-33e2-4ae1-83ac-5a22ec3ddb12"))
+                        put("title", JsonPrimitive("Build Pokédex filter"))
+                        put("status", JsonPrimitive("completed"))
+                        put("createdAt", JsonPrimitive(now - 300_000L))
+                        put("updatedAt", JsonPrimitive(now - 30_000L))
+                        put("pinned", JsonPrimitive(false))
+                        put("archived", JsonPrimitive(false))
+                        put("projectId", JsonPrimitive("55fce75f-33e2-4ae1-83ac-5a22ec3ddb12"))
+                        put("hostId", JsonPrimitive("local"))
+                    },
+                ),
+            ),
+        )
+    }
+}
+
+private fun desktop3181BotsSeed(): JsonObject = buildJsonObject {
+    put(
+        "bots",
+        JsonArray(
+            listOf(
+                buildJsonObject {
+                    put("id", JsonPrimitive("bot-tg-3181"))
+                    put("name", JsonPrimitive("Ernest Telegram Bot"))
+                    put("provider", JsonPrimitive("telegram"))
+                    put("replyMode", JsonPrimitive("assistant_toolcalls_changes"))
+                    put("enabled", JsonPrimitive(true))
+                    put("allowedWorkspaces", JsonArray(listOf(JsonPrimitive("/synthetic/ws-one"))))
+                },
+            ),
+        ),
+    )
+}
+
+private fun desktop3181MemoryWorkspacesSeed(): JsonArray = JsonArray(
+    listOf(
+        buildJsonObject {
+            put("id", JsonPrimitive("android-native-deadbeef12345678"))
+            put("label", JsonPrimitive("android-native"))
+            put("updatedAt", JsonPrimitive(System.currentTimeMillis()))
+            put(
+                "files",
+                JsonArray(
+                    listOf(
+                        buildJsonObject {
+                            put("name", JsonPrimitive("MEMORY.md"))
+                            put("path", JsonPrimitive("/Users/mock/.zcode/cli/memories/projects/android-native-deadbeef12345678/memory/MEMORY.md"))
+                            put("kind", JsonPrimitive("index"))
+                            put("size", JsonPrimitive(78L))
+                            put("updatedAt", JsonPrimitive(System.currentTimeMillis()))
+                        },
+                    ),
+                ),
+            )
+        },
     ),
 )
 

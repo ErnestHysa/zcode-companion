@@ -82,10 +82,16 @@ class AppUpdateController(
             val next = runCatching { checker.check(desktopVersion) }
                 .getOrElse { UpdateCheckState.Failed("${it.javaClass.simpleName}: ${it.message?.take(120)}") }
             _check.value = next
+            val stateLabel = when (next) {
+                UpdateCheckState.Idle -> "Idle"
+                UpdateCheckState.Checking -> "Checking"
+                is UpdateCheckState.UpToDate -> "UpToDate"
+                is UpdateCheckState.Available -> "Available vc=${next.release.versionCode}"
+                is UpdateCheckState.Failed -> "Failed(${next.detail.take(60)})"
+            }
             log.info(
                 "update.check",
-                "desktop=${desktopVersion?.take(24)} state=${next::class.simpleName}" +
-                    (next as? UpdateCheckState.Available)?.let { " vc=${it.release.versionCode}" } ?: "",
+                "desktop=${desktopVersion?.take(24)} state=$stateLabel",
             )
             if (next is UpdateCheckState.Available && next.release.versionCode != lastNotifiedVersionCode) {
                 lastNotifiedVersionCode = next.release.versionCode

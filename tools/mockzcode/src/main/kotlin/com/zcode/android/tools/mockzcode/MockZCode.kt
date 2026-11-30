@@ -239,6 +239,27 @@ class MockZCode(
         /** Optional scripted relay error code returned to auth_init (e.g. "WRONG_PARAM", "DEVICE_OFFLINE"). */
         @Volatile var authInitErrorCode: String? = null
 
+        // ------------------------------------------------ Desktop 3.18.1 strict parity (F-VC56)
+        /**
+         * F-VC56: when TRUE, enforces Desktop 3.18.1's exact wire contracts:
+         *  - `bootstrap-response` omits `tasks[]` (projects & tasks come from `project.readTree`)
+         *  - `zcode-agent.createScratchWorkspace` returns `Method not found: createScratchWorkspace`
+         *    (must use `file.createScratchWorkspace` + `project.saveProject`)
+         *  - `bots.list` returns `Method not found: list` (must use `bots.listBots`)
+         *  - `usage-stats.getCodingPlanUsageSnapshot` requires `preferredProviderId` (else `no_bigmodel_api_key`)
+         */
+        @Volatile var strictDesktop3181: Boolean = false
+        /** Optional scripted `project.readTree` payload (`{projects:[...], tasks:[...]}`). */
+        var projectTree: JsonObject? = null
+        /** Optional scripted `memory.listProjectMemories` workspaces array. */
+        var memoryWorkspaces: JsonArray? = null
+        /** Optional scripted `memory.readProjectMemoryFile` map: `"$workspaceId/$fileName"` → content. */
+        val memoryFiles: MutableMap<String, String> = LinkedHashMap()
+        /** Saved projects via `project.saveProject` (test observability). */
+        val savedProjects: MutableList<JsonObject> = java.util.Collections.synchronizedList(ArrayList())
+        /** Recorded `file.createScratchWorkspace` names (test observability). */
+        val scratchWorkspacesCreated: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+
         /**
          * FIELD (2026-10-26, vc46 S918B, relay-4): the real relay answered an
          * in-flight control request with {"type":"error","code":"DEVICE_OFFLINE"} —
@@ -3437,6 +3458,9 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 // RPC (fs-backed provider runtimes), so the viewer degrades honestly there;
                 // the mock serves the scripted inventory for the rig.
                 "bots" -> handleBotsPromise(id, name, argAsObject(arg))
+                // F-VC56 (Desktop 3.18.1): project & memory channels.
+                "project" -> handleProjectPromise(id, name, argAsObject(arg))
+                "memory" -> handleMemoryPromise(id, name, argAsObject(arg))
                 // pass-0 Phase 10: the parity-mirror channels (the REAL desktop's
                 // channel strings from the asar registry).
                 "client-scenes" -> handleParityMirrorPromise(id, channelName, name, script.clientScenesList)
@@ -3471,12 +3495,17 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
         synchronized(recentV4Calls) { recentV4Calls[name ?: "?"] = argAsObject(arg) }
         synchronized(v4CallLedger) { v4CallLedger.add((name ?: "?") to (argAsObject(arg) ?: JsonObject(emptyMap()))) }
         when (name) {
-            // Phase 4C (C7): the scratch-workspace facade call — {name} → {path}.
+            // Phase 4C (C7) + F-VC56-B: in Desktop 3.18.1 `createScratchWorkspace` moved to
+            // the `file` channel — strictDesktop3181 rejects calls on `zcode-agent`.
             "createScratchWorkspace" -> {
-                val name = (argAsObject(arg)?.get("name") as? JsonPrimitive)?.content
-                respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(buildJsonObject {
-                    put("path", JsonPrimitive("/synthetic/scratch-${name?.takeIf { it.isNotBlank() } ?: createdCount.incrementAndGet()}"))
-                }))
+                if (script.strictDesktop3181) {
+                    respondError(id, "Method not found: createScratchWorkspace")
+                } else {
+                    val name = (argAsObject(arg)?.get("name") as? JsonPrimitive)?.content
+                    respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(buildJsonObject {
+                        put("path", JsonPrimitive("/synthetic/scratch-${name?.takeIf { it.isNotBlank() } ?: createdCount.incrementAndGet()}"))
+                    }))
+                }
             }
             // Phase 4C (A3.4): the effort-level facade call (zcodeAgent.ts:705) — the
             // echo plane's `thought` updates and a state patch carries the config.
@@ -4838,6 +4867,16 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     })
                 }))
             }
+            // F-VC56-B (Desktop 3.18.1): `file.createScratchWorkspace({ name })` → `{ path }`.
+            "createScratchWorkspace" -> {
+                val name = (params?.get("name") as? JsonPrimitive)?.content?.trim().orEmpty()
+                val slug = name.ifBlank { "scratch-${createdCount.incrementAndGet()}" }
+                script.scratchWorkspacesCreated.add(slug)
+                val path = "/Users/mock/.zcode/workspace/$slug"
+                respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(buildJsonObject {
+                    put("path", JsonPrimitive(path))
+                }))
+            }
             "readTextFile" -> {
                 val path = params?.str("path").orEmpty()
                 val rel = fileRelPath(path)
@@ -5253,7 +5292,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 val siblingLabel = script.bootstrapTasks.orEmpty()
                     .firstOrNull { it.workspacePath == wsPath && it.workspaceLabel != "Synthetic Workspace" }
                     ?.workspaceLabel
-                script.bootstrapTasks = script.bootstrapTasks.orEmpty() + MockZCode.MockTask(
+                val createdMockTask = MockZCode.MockTask(
                     taskId = newId,
                     title = text.take(60),
                     displayStatus = "running",
@@ -5262,9 +5301,40 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     createdAtMs = System.currentTimeMillis(),
                     updatedAtMs = System.currentTimeMillis(),
                 )
+                script.bootstrapTasks = script.bootstrapTasks.orEmpty() + createdMockTask
+                // F-VC56-A/B: also append to `script.projectTree.tasks` when Desktop 3.18.1 projectTree is seeded.
+                script.projectTree?.let { current ->
+                    val existingProjects = current["projects"] as? JsonArray ?: JsonArray(emptyList())
+                    val existingTasks = (current["tasks"] as? JsonArray)?.toList().orEmpty()
+                    val matchedProjectId = existingProjects.mapNotNull { it as? JsonObject }
+                        .firstOrNull { proj ->
+                            (proj["roots"] as? JsonArray)?.any { r ->
+                                ((r as? JsonObject)?.get("rootPath") as? JsonPrimitive)?.content == wsPath
+                            } == true
+                        }?.let { (it["id"] as? JsonPrimitive)?.content }
+                    val newTreeTask = buildJsonObject {
+                        put("taskId", JsonPrimitive(newId))
+                        put("workspacePath", JsonPrimitive(wsPath))
+                        put("title", JsonPrimitive(text.take(60)))
+                        put("status", JsonPrimitive("running"))
+                        put("createdAt", JsonPrimitive(createdMockTask.createdAtMs))
+                        put("updatedAt", JsonPrimitive(createdMockTask.updatedAtMs))
+                        put("pinned", JsonPrimitive(false))
+                        put("archived", JsonPrimitive(false))
+                        put("hostId", JsonPrimitive("local"))
+                        if (matchedProjectId != null) put("projectId", JsonPrimitive(matchedProjectId))
+                    }
+                    script.projectTree = buildJsonObject {
+                        put("projects", existingProjects)
+                        put("tasks", JsonArray(existingTasks + newTreeTask))
+                    }
+                }
                 // §48-U2 path: the desktop pushes the updated task list immediately.
                 pushWorkspaceListUpdated(script.bootstrapTasks.orEmpty())
-                JsonObject(emptyMap()) // ack result body; sessionId rides below
+                return buildJsonObject {
+                    put("type", JsonPrimitive("createSession"))
+                    put("sessionId", JsonPrimitive(newId))
+                }
             }
             "sendText" -> {
                 val text = payload?.strOrNull("text") ?: return null
@@ -5711,11 +5781,32 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
         }
     }
 
-    /** G30 (vc51 Phase 4B): the read-only bots viewer's scripted list leg. */
+    /** G30 (vc51 Phase 4B) + F-VC56-D (Desktop 3.18.1): `bots.listBots()` (and legacy `bots.list`). */
     private fun handleBotsPromise(id: Int, name: String?, arg: JsonObject?) {
         println("MOCK: bots ${name ?: "?"} args=${arg ?: JsonObject(emptyMap())}")
         when (name) {
+            "listBots" -> {
+                val result = script.botsList
+                if (result == null) {
+                    respondError(id, "fault.mock.unscripted:bots.listBots")
+                } else {
+                    val arr = result["bots"] as? JsonArray
+                    if (arr != null && script.strictDesktop3181) {
+                        respond(
+                            id,
+                            ChannelWire.ResponseType.PromiseSuccess,
+                            RpcValue.Arr(arr.map { RpcValue.Obj(it as JsonObject) }),
+                        )
+                    } else {
+                        respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(result))
+                    }
+                }
+            }
             "list" -> {
+                if (script.strictDesktop3181) {
+                    respondError(id, "Method not found: list")
+                    return
+                }
                 val result = script.botsList
                 if (result == null) {
                     respondError(id, "fault.mock.unscripted:bots.list")
@@ -5723,7 +5814,99 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(result))
                 }
             }
-            else -> respondError(id, "fault.mock.unknownMethod:bots-${name ?: "?"}")
+            else -> respondError(id, "Method not found: ${name ?: "?"}")
+        }
+    }
+
+    /** F-VC56-A/B: Desktop 3.18.1 `project` channel (`readTree` + `saveProject`). */
+    private fun handleProjectPromise(id: Int, name: String?, arg: JsonObject?) {
+        println("MOCK: project ${name ?: "?"} args=${arg ?: JsonObject(emptyMap())}")
+        when (name) {
+            "readTree" -> {
+                val tree = script.projectTree
+                if (tree == null) {
+                    respondError(id, "Method not found: readTree")
+                } else {
+                    respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(tree))
+                }
+            }
+            "saveProject" -> {
+                val projName = arg?.strOrNull("name") ?: arg?.strOrNull("defaultName") ?: "Untitled"
+                val rootsArr = (arg?.get("roots") as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                    .orEmpty()
+                val primary = arg?.strOrNull("primaryRoot") ?: rootsArr.firstOrNull()
+                val projId = arg?.strOrNull("id") ?: "proj-mock-${createdCount.incrementAndGet()}"
+                val saved = buildJsonObject {
+                    put("id", JsonPrimitive(projId))
+                    put("hostId", JsonPrimitive("local"))
+                    put("name", JsonPrimitive(projName))
+                    put("position", JsonPrimitive(script.savedProjects.size))
+                    put("deleted", JsonPrimitive(false))
+                    put(
+                        "roots",
+                        JsonArray(
+                            rootsArr.mapIndexed { idx, rp ->
+                                buildJsonObject {
+                                    put("rootPath", JsonPrimitive(rp))
+                                    put("position", JsonPrimitive(idx))
+                                    put("isPrimary", JsonPrimitive(rp == primary))
+                                }
+                            },
+                        ),
+                    )
+                }
+                script.savedProjects.add(saved)
+                script.projectTree?.let { current ->
+                    val existingProjects = (current["projects"] as? JsonArray)?.toList().orEmpty()
+                    val existingTasks = current["tasks"] as? JsonArray ?: JsonArray(emptyList())
+                    script.projectTree = buildJsonObject {
+                        put("projects", JsonArray(existingProjects + saved))
+                        put("tasks", existingTasks)
+                    }
+                }
+                respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(saved))
+            }
+            else -> respondError(id, "Method not found: ${name ?: "?"}")
+        }
+    }
+
+    /** F-VC56-D: Desktop 3.18.1 `memory` channel (`listProjectMemories` + `readProjectMemoryFile`). */
+    private fun handleMemoryPromise(id: Int, name: String?, arg: JsonObject?) {
+        println("MOCK: memory ${name ?: "?"} args=${arg ?: JsonObject(emptyMap())}")
+        when (name) {
+            "listProjectMemories" -> {
+                val list = script.memoryWorkspaces
+                if (list == null) {
+                    respondError(id, "fault.mock.unscripted:memory.listProjectMemories")
+                } else {
+                    respond(
+                        id,
+                        ChannelWire.ResponseType.PromiseSuccess,
+                        RpcValue.Arr(list.map { RpcValue.Obj(it as JsonObject) }),
+                    )
+                }
+            }
+            "readProjectMemoryFile" -> {
+                val wsId = arg?.strOrNull("workspaceId").orEmpty()
+                val fileName = arg?.strOrNull("fileName").orEmpty()
+                val content = script.memoryFiles["$wsId/$fileName"]
+                if (content == null) {
+                    respondError(id, "ENOENT: no such memory file $wsId/$fileName")
+                } else {
+                    respond(
+                        id,
+                        ChannelWire.ResponseType.PromiseSuccess,
+                        RpcValue.Obj(
+                            buildJsonObject {
+                                put("content", JsonPrimitive(content))
+                                put("updatedAt", JsonPrimitive(System.currentTimeMillis()))
+                            },
+                        ),
+                    )
+                }
+            }
+            else -> respondError(id, "Method not found: ${name ?: "?"}")
         }
     }
 
@@ -6739,8 +6922,14 @@ private fun handleOffPeakTaskPromise(id: Int, name: String?, arg: RpcValue?) {
                 }
                 scriptableObject(id, script.resetUse, "useCodingPlanReset")
             }
-            "getCodingPlanUsageSnapshot" ->
-                scriptableObject(id, script.codingPlanUsageSnapshot, "getCodingPlanUsageSnapshot")
+            "getCodingPlanUsageSnapshot" -> {
+                val preferred = params.strOrNull("preferredProviderId")
+                if (script.strictDesktop3181 && preferred.isNullOrBlank()) {
+                    respondError(id, "no_bigmodel_api_key")
+                } else {
+                    scriptableObject(id, script.codingPlanUsageSnapshot, "getCodingPlanUsageSnapshot")
+                }
+            }
             "markCodingPlanResetHistoryRead" -> {
                 // Debt #15 (pass 15): the mark CLEARS the unread cursor (the desktop's
                 // server) — every later status read serves the cleared cursor; the
@@ -7062,13 +7251,17 @@ private fun handleOffPeakTaskPromise(id: Int, name: String?, arg: RpcValue?) {
                         put("updatedAt", JsonPrimitive(System.currentTimeMillis()))
                     })
                     put("workspaces", relayWorkspacesView())
-                    // Pass-38 (p38-mock-decorate): the CONTROL view decorates rows with
-                    // the LIVE pin/unread/archived sets — the raw MockTask jsons went
-                    // stale the moment setTaskPinned/setTaskUnread mutated only
-                    // pinnedTaskIds/unreadTaskIds, so the app's next refresh re-applied
-                    // the connect-time flags and visually reverted the mutation
-                    // (receipted live: mark-read ok → "Marked read" → dot still bold).
-                    put("tasks", bootstrapTasksView())
+                    // F-VC56-A: Desktop 3.18.1 omits `tasks[]` from bootstrap-response completely
+                    // (projects & tasks are served on the `project.readTree` channel instead).
+                    if (!script.strictDesktop3181) {
+                        // Pass-38 (p38-mock-decorate): the CONTROL view decorates rows with
+                        // the LIVE pin/unread/archived sets — the raw MockTask jsons went
+                        // stale the moment setTaskPinned/setTaskUnread mutated only
+                        // pinnedTaskIds/unreadTaskIds, so the app's next refresh re-applied
+                        // the connect-time flags and visually reverted the mutation
+                        // (receipted live: mark-read ok → "Marked read" → dot still bold).
+                        put("tasks", bootstrapTasksView())
+                    }
                 })
             })
         ))

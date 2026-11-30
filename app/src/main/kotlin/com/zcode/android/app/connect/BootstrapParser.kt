@@ -22,6 +22,8 @@ object BootstrapParser {
         val label: String,
         val path: String?,
         val kind: String?,
+        /** F-VC56-A/B: Desktop 3.18.1 `project.readTree` project id (null for legacy/non-project tabs). */
+        val projectId: String? = null,
     )
 
     data class ParsedTask(
@@ -87,9 +89,10 @@ object BootstrapParser {
             workspaces.add(
                 ParsedWorkspace(
                     identityKey = key,
-                    label = obj.strOrNull("label") ?: path ?: key,
+                    label = humanizeWorkspaceLabel(obj.strOrNull("label"), path, key),
                     path = path,
                     kind = obj.strOrNull("kind"),
+                    projectId = obj.strOrNull("projectId"),
                 ),
             )
         }
@@ -131,6 +134,165 @@ object BootstrapParser {
             droppedEntries = dropped,
             desktopAppVersion = result.strOrNull("desktopAppVersion"),
         )
+    }
+
+    /**
+     * F-VC56-A: decode Desktop 3.18.1 `project.readTree` (`{ projects: [...], tasks: [...] }`,
+     * `chunk-TCPD6WAE.js` Qr/Gd shapes). Desktop 3.18.1 removed `tasks[]` from `bootstrap-response`
+     * completely; projects (with human names like "PokemonFAN" for UUID scratch dirs) and all
+     * active tasks live here.
+     */
+    fun parseProjectTree(payload: JsonObject?): Result {
+        val result = payload ?: JsonObject(emptyMap())
+        var dropped = 0
+        val workspaces = ArrayList<ParsedWorkspace>()
+        val projectNameById = HashMap<String, String>()
+        val projectNameByRoot = HashMap<String, String>()
+
+        val rawProjects = (result["projects"] as? kotlinx.serialization.json.JsonArray)
+            ?.mapNotNull { it as? JsonObject }
+            ?.filter { (it["deleted"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() != true }
+            ?.sortedWith(compareBy<JsonObject> { it.longOrNull("position") ?: Long.MAX_VALUE }.thenBy { it.strOrNull("id") ?: "" })
+            .orEmpty()
+
+        for (proj in rawProjects) {
+            val id = proj.strOrNull("id")
+            val name = proj.strOrNull("name")
+            val hostId = proj.strOrNull("hostId") ?: "local"
+            val roots = (proj["roots"] as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { it as? JsonObject }
+                .orEmpty()
+            val primaryRoot = roots
+                .firstOrNull { (it["isPrimary"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() == true }
+                ?.strOrNull("rootPath")
+                ?: roots.firstOrNull()?.strOrNull("rootPath")
+            if (id != null && name != null) projectNameById[id] = name
+            for (r in roots) {
+                val rp = r.strOrNull("rootPath")
+                if (rp != null && name != null) projectNameByRoot[rp] = name
+            }
+            if (primaryRoot.isNullOrBlank()) continue
+            workspaces.add(
+                ParsedWorkspace(
+                    identityKey = primaryRoot,
+                    label = name ?: humanizeWorkspaceLabel(null, primaryRoot, primaryRoot),
+                    path = primaryRoot,
+                    kind = if (hostId == "local") "local" else "remote",
+                    projectId = id,
+                ),
+            )
+        }
+
+        val tasks = ArrayList<ParsedTask>()
+        (result["tasks"] as? kotlinx.serialization.json.JsonArray)?.forEach { entry ->
+            val obj = entry as? JsonObject
+            if (obj == null) {
+                dropped++
+                return@forEach
+            }
+            if ((obj["deleted"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() == true) {
+                return@forEach
+            }
+            if ((obj["archived"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() == true) {
+                return@forEach
+            }
+            val id = obj.strOrNull("taskId") ?: obj.strOrNull("id")
+            if (id.isNullOrBlank()) {
+                dropped++
+                return@forEach
+            }
+            val path = obj.strOrNull("workspacePath")
+            val identity = obj.strOrNull("workspaceIdentity")
+            val key = identity?.trim()?.takeIf { it.isNotEmpty() } ?: path ?: ""
+            if (key.isBlank()) {
+                dropped++
+                return@forEach
+            }
+            val projectId = obj.strOrNull("projectId")
+            val resolvedLabel = projectId?.let { projectNameById[it] }
+                ?: path?.let { projectNameByRoot[it] }
+                ?: humanizeWorkspaceLabel(obj.strOrNull("workspaceLabel"), path, key)
+            tasks.add(
+                ParsedTask(
+                    taskId = id,
+                    title = obj.strOrNull("title")?.takeIf { it.isNotBlank() } ?: id,
+                    statusWire = obj.strOrNull("displayStatus") ?: obj.strOrNull("status"),
+                    workspaceIdentityKey = key,
+                    workspaceLabel = resolvedLabel,
+                    workspacePath = path,
+                    createdAtMs = obj.longOrZero("createdAt"),
+                    updatedAtMs = obj.longOrZero("updatedAt"),
+                    workspaceIdentityRaw = identity ?: "",
+                    pinned = (obj["pinned"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
+                    unreadAtMs = obj.longOrNull("unreadAt"),
+                    provider = obj.strOrNull("provider"),
+                ),
+            )
+        }
+
+        return Result(
+            workspaces = workspaces,
+            tasks = tasks,
+            droppedEntries = dropped,
+            desktopAppVersion = null,
+        )
+    }
+
+    /**
+     * F-VC56-A: merge Desktop 3.18.1 `project.readTree` with `bootstrap-response`.
+     * Project names and `projectId`s override bootstrap's raw basename labels (so a
+     * scratch-dir project like `/Users/.../.zcode/workspace/55fce75f-...` shows its
+     * real name `PokemonFAN`); extra open bootstrap tabs not backed by a project are
+     * preserved with humanized labels.
+     */
+    fun mergeBootstrapAndProjectTree(bootstrap: Result, projectTree: Result): Result {
+        val mergedWorkspaces = LinkedHashMap<String, ParsedWorkspace>()
+        // Project tree first (authoritative project order, human names, projectIds).
+        for (ws in projectTree.workspaces) {
+            mergedWorkspaces[ws.identityKey] = ws
+        }
+        for (ws in bootstrap.workspaces) {
+            val existing = mergedWorkspaces[ws.identityKey]
+                ?: ws.path?.let { p -> mergedWorkspaces.values.firstOrNull { it.path == p } }
+            if (existing == null) {
+                mergedWorkspaces[ws.identityKey] = ws
+            } else if (existing.kind == null && ws.kind != null) {
+                mergedWorkspaces[existing.identityKey] = existing.copy(kind = ws.kind)
+            }
+        }
+        val labelByKey = mergedWorkspaces.values.associate { it.identityKey to it.label }
+        val labelByPath = mergedWorkspaces.values.mapNotNull { ws -> ws.path?.let { it to ws.label } }.toMap()
+        val chosenTasks = if (projectTree.tasks.isNotEmpty()) projectTree.tasks else bootstrap.tasks
+        val enrichedTasks = chosenTasks.map { t ->
+            val label = labelByKey[t.workspaceIdentityKey]
+                ?: t.workspacePath?.let { labelByPath[it] }
+                ?: t.workspaceLabel
+            if (label != null && label != t.workspaceLabel) t.copy(workspaceLabel = label) else t
+        }
+        return Result(
+            workspaces = mergedWorkspaces.values.toList(),
+            tasks = enrichedTasks,
+            droppedEntries = bootstrap.droppedEntries + projectTree.droppedEntries,
+            desktopAppVersion = bootstrap.desktopAppVersion ?: projectTree.desktopAppVersion,
+        )
+    }
+
+    private val UUID_SEGMENT_RE = Regex("^(?:draft-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+    /**
+     * F-VC56-A: replace ugly raw UUID directory names under `.zcode/workspace/<uuid>`
+     * (or `draft-<uuid>`) with a readable fallback label when no desktop project name
+     * is available yet. Normal directory names pass through untouched.
+     */
+    internal fun humanizeWorkspaceLabel(rawLabel: String?, path: String?, key: String): String {
+        val candidate = rawLabel?.trim()?.takeIf { it.isNotEmpty() }
+            ?: path?.trimEnd('/', '\\')?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotEmpty() }
+            ?: key
+        val inZcodeWorkspace = (path ?: key).replace('\\', '/').contains("/.zcode/workspace/")
+        if (UUID_SEGMENT_RE.matches(candidate) || (inZcodeWorkspace && candidate.startsWith("draft-"))) {
+            return if (candidate.startsWith("draft-")) "Quick chat" else "Scratch workspace"
+        }
+        return candidate
     }
 
     private fun JsonObject.str(key: String): String? =

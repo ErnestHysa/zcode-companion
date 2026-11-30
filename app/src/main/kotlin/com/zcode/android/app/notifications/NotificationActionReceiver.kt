@@ -39,6 +39,14 @@ class NotificationActionReceiver(
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        // F-VC56-E: turning off the Live-connection foreground service from the notification
+        // shade is a safe user-initiated stop (never an approval) — handle even when locked.
+        if (intent.action == NotificationActions.ACTION_STOP_LIVE_CONNECTION) {
+            com.zcode.android.core.notifications.LiveConnectionService.stop(context)
+            androidx.core.app.NotificationManagerCompat.from(context)
+                .cancel(com.zcode.android.core.notifications.LiveConnectionService.NOTIFICATION_ID)
+            return
+        }
         if (intent.action != NotificationActions.ACTION) return
         val interactionId = intent.getStringExtra(NotificationActions.EXTRA_INTERACTION_ID) ?: return
         val optionId = intent.getStringExtra(NotificationActions.EXTRA_OPTION_ID) ?: return
