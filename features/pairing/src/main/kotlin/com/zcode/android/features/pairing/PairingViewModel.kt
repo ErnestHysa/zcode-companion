@@ -20,6 +20,30 @@ class PairingViewModel(
     private val _state = MutableStateFlow<PairingFlow.State>(PairingFlow.initial(port.pairedEndpoint.value))
     val state: StateFlow<PairingFlow.State> = _state
 
+    init {
+        // F-VC54-H (field 2026-11-29): the pairing screen's state is a SNAPSHOT taken
+        // at VM construction — an unpair that happens OUTSIDE this flow (Settings'
+        // "Unpair this device", the hub's wipe paths) flipped the port's flow to null
+        // while the screen kept showing the stale "Paired with X" card (and its
+        // Connect button drove a port with no credential). Mirror the port flow into
+        // the machine for the RESUME-shaped states only — an in-flight pairing
+        // journey (Validating/SecuritySetup/Connecting) is never yanked.
+        scope.launch {
+            port.pairedEndpoint.collect { view ->
+                val current = _state.value
+                when {
+                    view == null && current.link != null &&
+                        (current is PairingFlow.State.Welcome || current is PairingFlow.State.Connected) ->
+                        _state.value = PairingFlow.reduce(current, PairingFlow.Event.UnpairConfirmed)
+                    // Also cover the stale-Connect resume card: UnpairConfirmed's
+                    // reduce target is Welcome(null) — exactly the honest state.
+                    view != null && current is PairingFlow.State.Welcome && current.link == null ->
+                        _state.value = PairingFlow.State.Welcome(view)
+                }
+            }
+        }
+    }
+
     /** Link for the in-flight connect attempt (rides out of SecuritySetup). */
     private var pendingLink: PairingFlow.LinkView? = null
 
