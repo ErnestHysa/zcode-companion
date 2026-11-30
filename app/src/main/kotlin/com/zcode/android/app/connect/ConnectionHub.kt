@@ -766,6 +766,11 @@ class ConnectionHub(
         // desktop: retry twice with backoff before surfacing the error.
         var lastError: com.zcode.android.core.common.error.AppError? = null
         var ok = false
+        // F-VC54-D: the release moved to a FINALLY on this try — a cancellation
+        // rethrowing out of the attempt loop (the loop-head catches rethrow
+        // CancellationException by design) used to skip the set(false) that trailed
+        // the try/catch and strand the guard TRUE for the rest of the process: every
+        // later refresh silently returned "already in flight" — cached tasks forever.
         try {
             for (attempt in 0..2) {
                 try {
@@ -801,9 +806,19 @@ class ConnectionHub(
                 }
                 if (attempt < 2) kotlinx.coroutines.delay(2_000L * (attempt + 1))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            bootstrapInFlight.set(false) // F-VC54-D: release BEFORE the rethrow
+            throw e
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
             lastError = ErrorMapping.networkUnreachable("task refresh failed: ${e.javaClass.simpleName}")
+            if (!ok) {
+                val error = lastError
+                    ?: ErrorMapping.networkUnreachable("task refresh failed")
+                _taskLoadError.value = error
+                log.warn("hub.bootstrapFailed", "${error.category} ${error.developerDiagnostic.take(80)}")
+            }
+            bootstrapInFlight.set(false)
+            return false
         }
         if (!ok) {
             val error = lastError
