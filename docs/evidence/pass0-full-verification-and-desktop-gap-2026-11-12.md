@@ -14153,3 +14153,61 @@ installs the release APK (or the next published release once he orders it;
 publishing waits for his word). Desktop 4.0.0 EXISTS on the update CDN (not
 installed here) — the DELTA procedure applies before any next desktop-facing
 work. Rig recipes + gotchas in the memory file (pass0-vc54-pairing-remediation-state).
+
+---
+
+# Part S — vc55 FIELD ROUND (2026-11-30, S23 Ultra: Relay V2 Migration + Surrounding Pairing Fixes)
+
+## S.1 — field report & exact root cause
+
+Ernest uninstalled and installed `v1.4.1-vc55` on his S23 Ultra and reported the exact
+rejection string on BOTH QR scanning and pasting the pairing link from Desktop 3.18.1:
+`"This is not a valid ZCode pairing link. Nothing was saved. Check that you copied the full
+link from desktop's Remote Control dialog and try again. The link is missing required pairing
+parameters."`
+
+Forensic inspection of `/Applications/ZCode.app/Contents/Resources/app.asar` (3.18.1,
+`ec475e6e`), `~/.zcode/v2/setting.json` (`webRemoteControlRelayV2Device`), the official
+`/remote/v4?app_version=3.18.1` & `/remote/v4?app_version=4.0.0` web bundles, and live
+`https://zcode.z.ai/api/v1/oauth/cli/init` + `/poll` proved:
+
+1. **Desktop 3.18.1+ (and 4.0.0) migrated completely to Relay V2:**
+   - `buildWebRemoteControlExternalQrUrl` explicitly strips `hash` and `t`
+     (`?sid=<deviceSid>&mid=<deviceMid>&name=<deviceName>&app_version=3.18.1`).
+   - Desktop connects exclusively to `wss://<origin>/api/v1/remote/ws2?token=<token>&mid=<mid>`
+     and deletes legacy V1 credentials (`clearLegacy()`).
+   - Official terminal auth is now: polling browser OAuth (`POST /api/v1/oauth/cli/init` →
+     server-hosted callback across `zai`, `zai_cn`, `bigmodel` → `GET /api/v1/oauth/cli/poll/{flowId}`
+     → ZCode JWT) → short-lived WS2 token (`POST /api/v1/remote/token` `{role:"terminal"}`) →
+     strict V2 `auth_init` (NO `role` field, Unix seconds `client_ts`) → direct `auth_ack` (NO
+     `auth_challenge`/`auth_response`) → `pair_status_query` (NO `device_sid`, Unix seconds,
+     5 s cadence). `GET /api/v1/remote/device` provides online desktop listing + automatic
+     lost-target `device_sid` re-binding on desktop restart.
+   - App-layer `zcode_type` messages (bootstrap, workspace-bridge-open, rpc-frame, v4 conversation)
+     are byte-identical across 3.18.1 and 4.0.0.
+2. **Deep audit of surrounding pairing/transport/UI layers** uncovered 5 additional latent defects
+   (F-VC55-D through F-VC55-H).
+
+## S.2 — fixes landed (4 code commits + 1 release/docs commit on `main`)
+
+| Commit | ID | Summary |
+| --- | --- | --- |
+| `83ab5604` | **F-VC55-A** | `RelayProtocolVersion` (V1/V2), strict `AuthInitV2`/`PairStatusQueryV2`, dual-generation `PairingLinkParser` (accepts V2 links without `hash`/`t`, `/remote/v4/`, unencoded query spaces; rejects partial V1 links fail-closed), Tink-sealed V2 account JWT custody + `wipePairingOnly()` + `wipeAccount()` + `updateDeviceSid()` in `CredentialVault`, en/zh error copy for `ACCOUNT_SIGN_IN_REQUIRED` / `ACCOUNT_DEVICE_NOT_OWNED` |
+| `c631ea4d` | **F-VC55-B / F / G** | `ZCodeAccountAuthClient` (polling OAuth across `zai`/`zai_cn`/`bigmodel` + 4.0.0 `server_time` skew hardening + log scrubbing), `RelayV2Client` (`/token` + `/device` + `findReplacementDevice`), strict V2 `RelayTransport` (`ws2`, no `role`/`device_sid`, Unix seconds, 5 s heartbeat, auto-rebind), **F-VC55-F** `OkHttpWs` immediate `WsConnectException` on upgrade failure + shared `OkHttpClient`, **F-VC55-G** fast-fail handshake on ANY relay error frame (`WRONG_PARAM`/`DEVICE_OFFLINE`/`INTERNAL`), strict V2 `MockZCode` + `RawWsServer` POST body support |
+| `4784744f` | **F-VC55-C / D / E / H** | `AccountSignIn` (FlowRow region chips + browser poll UX) & `DevicePicker` screens + one-tap Switch account on V2 ownership errors; **F-VC55-D** Welcome resume card Unpair + UnpairConfirm Cancel return; **F-VC55-E** preserve E7 consent/biometric/compat/V2 flags through `StaleWarning` & `CompatAboveTested`; **F-VC55-H** `QrScanner` single-shot main-thread guard, per-call `QRCodeReader`, `PairingViewModel` duplicate-`QrDecoded` guard + `UNDISPATCHED` mirror |
+| `52d57982` | **F-VC55-B / H (app)** | V2 wiring in `WsUrl`, `DefaultPairingPort` (process-scoped OAuth polling, account-preserving V2 rollback, parameter-level `MISSING_PARAM` detail), `ConnectionHub` (V2 cold-start + auto-rebind + dynamic `sealedAtMs`), `AppContainer` browser launcher, `SettingsScreen` signed-in ZCode account row |
+
+## S.3 — verification receipts
+
+- **Full 17-module unit gate** (fresh XMLs, `--continue`): **2,779 testcases / 17 modules / 0 compile errors / +19 new pins / 0 regressions**. The 3 full-pool load flakes (`RecoveryScenarioMatrixTest` S1/S13, `ConnectionHubDirectEndpointTest`) all passed 100% in isolation; only the 3 documented pre-existing full-pool failures remain (`ConnectionHubWritePathTest` U4, `RowActionsRoutingTest` stale-retry, `TimelineCallbackWiringTest` F27-B).
+- **Lint**: `:app:lintVitalRelease` = **0 errors, 0 warnings**; `:app:lintDebug` audited on all 39 changed files = **0 new errors** (2 string-typo warnings caught and fixed before release build).
+- **Signed release APK (vc56 / 1.4.2)**: `app/build/outputs/apk/release/app-release.apk` — 6,386,362 B, SHA-256 `586e81d52444c9131e485e8aa980f9f8862e0eb64416dda376a2266e48ac1412`, production signing cert `731eec01844cda2847aa597c2759222731952717756b93868c68fe91f544c8d2`, `aapt2` `versionCode='56' versionName='1.4.2'`.
+- **Live TLS release-rig E2E on Android 16 (`zcode-a16`)**: installed the R8-minified, production-signed `app-release.apk` against strict V2 `MockZCode` over real TLS (`https://zcode.z.ai` + `wss://zcode.z.ai/api/v1/remote/ws2`):
+  1. Pasted exact Desktop 3.18.1 V2 link (`?sid=d_SyntheticSid000001&mid=mock-desktop-mid&name=MacBook&app_version=3.18.1`, no `hash`/`t`) → accepted directly into **Sign in to ZCode** (`AccountSignInScreen`).
+  2. Tapped **Authorize in browser** → `oauth.init.ok` → `oauth.poll.ready` → `vault.accountSealed` → auto-advanced to **Security setup**.
+  3. Confirmed setup → `vault.sealed relay=V2` → `relay.v2.token.ok` → `relay.connect url=wss://zcode.z.ai/api/v1/remote/ws2 v=V2` → `auth.matched` → `hub.phase → CONNECTED` → `hub.bootstrapApplied tasks=1 workspaces=1` → 5 s V2 heartbeat `pair_status_query` / `pair_status_ack` verified.
+  4. Force-stopped & cold-launched → `hub.connect` → `relay.v2.token.ok` → `wss://zcode.z.ai/api/v1/remote/ws2 v=V2` → `CONNECTED` → Tasks screen rendered live (`MacBook`, `Connected`, `Synthetic task`). Zero token/JWT leakage in logcat.
+
+## S.4 — disposition
+
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published yet (awaiting Ernest's explicit word to push/publish `v1.4.2-vc56`).
