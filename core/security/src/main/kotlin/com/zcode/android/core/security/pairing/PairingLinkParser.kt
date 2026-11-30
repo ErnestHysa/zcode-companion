@@ -1,26 +1,22 @@
 package com.zcode.android.core.security.pairing
 
+import com.zcode.android.core.common.RelayProtocolVersion
+
 /**
  * QR pairing-link ingestion — architectural.md §12.2 (normative) + §6.2 (verified QR
- * builder). Pure functions: a rejected link writes NOTHING anywhere (E2) — callers
- * observe the result type and only proceed to `CredentialVault.seal` after every gate.
+ * builder) + Relay V2 (Desktop 3.18.1+ / 4.0.0+ `buildWebRemoteControlExternalQrUrl`).
+ * Pure functions: a rejected link writes NOTHING anywhere (E2) — callers observe the
+ * result type and only proceed to `CredentialVault.seal` after every gate.
  *
- * §12.2 rules implemented here:
- *  1. accepts scanner output and manual paste/typed link (identical path);
- *  2. require route suffix `/remote/v4` (accept `/remote/v3` with a legacy flag →
- *     compatibility warning, §39); require params `sid` (format `d_` + base62),
- *     `hash` (base64 of a plausible digest — 44 chars expected for 32 bytes, validated
- *     not assumed), `t` (epoch ms sanity: never in the future; older than the stale
- *     window → warning, NOT rejection), `mid`, `name`, `app_version`;
- *  3. origin must be a verified endpoint origin (§6.2: prod `https://zcode.z.ai`, test
- *     `https://zcode.chatglm.site`) — loopback/`10.0.2.2`-class dev origins are
- *     accepted with the `devOrigin` flag (developer/mock use only, never shipped
- *     credentials against them by default UI copy);
- *  4. duplicate query parameters are rejected (ambiguous input = fail closed);
- *  5. everything above is side-effect free.
- *
- * INV-14: malformed/hostile input fails closed to a typed rejection — never a
- * best-effort interpretation.
+ * Dual-generation rules:
+ *  - **V1 (desktop <= 3.17.x)**: query carries `hash` + `t` alongside `sid` (`d_`+base62),
+ *    `mid`, `name`, `app_version`. Route `/remote/v4` or legacy `/remote/v3`.
+ *  - **V2 (desktop >= 3.18.1, F-VC55-A)**: Desktop's `buildWebRemoteControlExternalQrUrl`
+ *    explicitly strips `hash` and `t` — auth moved to ZCode account OAuth + `/api/v1/remote/ws2`.
+ *    Route `/remote/v4` (or `/remote/v4/`); requires `sid` (1..128 safe UTF-8 bytes);
+ *    `mid`, `name`, and `app_version` are validated when present and optional when omitted.
+ *  - Partial V1 links (only `hash` without `t`, or only `t` without `hash`) fail closed
+ *    as `MISSING_PARAM` (INV-14: truncated input is never silently downgraded to V2).
  */
 object PairingLinkParser {
 
@@ -29,7 +25,10 @@ object PairingLinkParser {
 
     private const val MAX_RAW_LENGTH = 8_192
     private const val MAX_PARAM_LENGTH = 1_024
+    private const val DEFAULT_V2_DESKTOP_NAME = "ZCode Desktop"
     private val SID_RE = Regex("^d_[A-Za-z0-9]{8,64}$")
+    /** V2 server device_sid (schema `qf`: 1..128 UTF-8 bytes, safe identifier charset). */
+    private val V2_SID_RE = Regex("^[A-Za-z0-9._-]{4,128}$")
     private val VERSION_RE = Regex("""^\d+\.\d+\.\d+([-+.][A-Za-z0-9._-]+)?$""")
 
     /** Envelope rules: `t` never in the future; default stale-warning window 10 min (§12.2). */
@@ -69,8 +68,10 @@ object PairingLinkParser {
     ): Result {
         if (raw.length > MAX_RAW_LENGTH) return Result.Rejected(Reason.OVERSIZED_INPUT, "link exceeds length bound")
         val trimmed = raw.trim()
+        if (trimmed.any { it.code < 0x20 }) return Result.Rejected(Reason.NOT_A_URL, "control characters in link")
+        val uriInput = encodeQuerySpaces(trimmed)
         val uri = try {
-            java.net.URI(trimmed)
+            java.net.URI(uriInput)
         } catch (e: Exception) {
             return Result.Rejected(Reason.NOT_A_URL, "not a URI")
         }
@@ -92,9 +93,9 @@ object PairingLinkParser {
             return Result.Rejected(Reason.UNSUPPORTED_ORIGIN, "cleartext origin outside dev loopback")
         }
 
-        // Exact verified routes (tighter than the §12.2 "suffix" wording: a QR builder
-        // never emits /<other>/remote/v4, and fail-closed rejects lookalike paths).
-        val route = uri.path ?: ""
+        // Exact verified routes (accept `/remote/v4/` trailing slash per official SPA `S9`).
+        val rawRoute = uri.path ?: ""
+        val route = if (rawRoute == "/remote/v4/") "/remote/v4" else rawRoute
         val legacyRoute = route == "/remote/v3"
         if (route != "/remote/v4" && !legacyRoute) {
             return Result.Rejected(Reason.WRONG_ROUTE, "route is not /remote/v4 (or legacy /remote/v3)")
@@ -114,6 +115,43 @@ object PairingLinkParser {
             params[k] = v
         }
 
+        val hasHash = params.containsKey("hash")
+        val hasT = params.containsKey("t")
+        if (!hasHash && !hasT) {
+            // Relay V2 link (Desktop 3.18.1+ / 4.0.0+): no `hash` or `t`.
+            if (legacyRoute) {
+                return Result.Rejected(Reason.MISSING_PARAM, "hash missing (legacy /remote/v3 requires hash)")
+            }
+            val sid = params["sid"]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return Result.Rejected(Reason.MISSING_PARAM, "sid missing")
+            if (!V2_SID_RE.matches(sid) || sid.encodeToByteArray().size > 128) {
+                return Result.Rejected(Reason.BAD_SID, "deviceSid malformed")
+            }
+            val mid = params["mid"]?.trim().orEmpty()
+            val name = params["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_V2_DESKTOP_NAME
+            // Desktop 3.18.1+ always emits `app_version` (the server itself uses it to route
+            // `/remote/v4` to the V2 SPA). Requiring it also ensures a truncated V1 link
+            // (`?sid=d_...` with `&hash&t&...` chopped off) fails closed instead of downgrading.
+            val appVersion = params["app_version"]?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return Result.Rejected(Reason.MISSING_PARAM, "app_version missing")
+            if (!VERSION_RE.matches(appVersion)) {
+                return Result.Rejected(Reason.BAD_APP_VERSION, "app_version not semver-ish")
+            }
+            val link = PairingLink(
+                endpointOrigin = origin,
+                route = route,
+                deviceSid = sid,
+                passHash = "",
+                issuedAtMs = 0L,
+                deviceMid = mid,
+                desktopName = name,
+                appVersion = appVersion,
+                relayVersion = RelayProtocolVersion.V2,
+            )
+            return Result.Ready(link, staleWarning = false, legacyRoute = false, devOrigin = devOrigin)
+        }
+
+        // Relay V1 link (legacy desktop <= 3.17.x) — requires both `hash` and `t` plus all fields.
         val sid = params["sid"] ?: return Result.Rejected(Reason.MISSING_PARAM, "sid missing")
         if (!SID_RE.matches(sid)) return Result.Rejected(Reason.BAD_SID, "deviceSid is not d_+base62")
 
@@ -147,9 +185,29 @@ object PairingLinkParser {
             deviceMid = mid,
             desktopName = name,
             appVersion = appVersion,
+            relayVersion = RelayProtocolVersion.V1,
         )
         val stale = (nowMs - issuedAtMs) > staleWarningMs
         return Result.Ready(link, staleWarning = stale, legacyRoute = legacyRoute, devOrigin = devOrigin)
+    }
+
+    /**
+     * Real-world copy/paste (chat apps, share sheets) sometimes decodes `%20` in
+     * `name=My%20MacBook%20Pro` into literal spaces, which `java.net.URI` rejects.
+     * Re-encode literal spaces ONLY inside the query segment (between `?` and `#`)
+     * when the string already begins with an http(s) scheme.
+     */
+    private fun encodeQuerySpaces(trimmed: String): String {
+        val lower = trimmed.lowercase()
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return trimmed
+        val qIdx = trimmed.indexOf('?')
+        if (qIdx < 0) return trimmed
+        val hashIdx = trimmed.indexOf('#', qIdx + 1)
+        val before = trimmed.substring(0, qIdx + 1)
+        val query = if (hashIdx >= 0) trimmed.substring(qIdx + 1, hashIdx) else trimmed.substring(qIdx + 1)
+        if (' ' !in query) return trimmed
+        val after = if (hashIdx >= 0) trimmed.substring(hashIdx) else ""
+        return before + query.replace(" ", "%20") + after
     }
 
     private fun urlDecode(s: String): String? = try {
@@ -171,9 +229,10 @@ object PairingLinkParser {
 }
 
 /**
- * A VALIDATED pairing link (value type). `passHash` is a SECRET (§9.13) — it must flow
- * only into [com.zcode.android.core.security.vault.CredentialVault.seal]; never logged
- * (INV-3), never persisted elsewhere, never rendered.
+ * A VALIDATED pairing link (value type). For V1, `passHash` is a SECRET (§9.13) — it must
+ * flow only into [com.zcode.android.core.security.vault.CredentialVault.seal]; never logged
+ * (INV-3), never persisted elsewhere, never rendered. For V2, `passHash` is empty and
+ * authentication rides the Tink-sealed ZCode account JWT.
  */
 data class PairingLink(
     val endpointOrigin: String,
@@ -184,17 +243,20 @@ data class PairingLink(
     val deviceMid: String,
     val desktopName: String,
     val appVersion: String,
+    val relayVersion: RelayProtocolVersion = RelayProtocolVersion.V1,
 ) {
     val legacyRoute: Boolean get() = route == "/remote/v3"
 
     /**
      * WebSocket endpoint URL derived from the QR origin (§6.2 verified origin set;
-     * Phase 1 live finding: the relay requires `?mid=<deviceMid>` — appended by the
-     * transport layer, which owns [EndpointDescriptor.wsUrl] semantics).
+     * V1 → `/ws`, V2 → `/api/v1/remote/ws2`).
      */
-    fun wsUrl(): String = when {
-        endpointOrigin.startsWith("https://") -> endpointOrigin.replaceFirst("https://", "wss://") + "/ws"
-        endpointOrigin.startsWith("http://") -> endpointOrigin.replaceFirst("http://", "ws://") + "/ws"
-        else -> throw IllegalStateException("unsupported origin scheme")
+    fun wsUrl(): String {
+        val wsPath = if (relayVersion == RelayProtocolVersion.V2) "/api/v1/remote/ws2" else "/ws"
+        return when {
+            endpointOrigin.startsWith("https://") -> endpointOrigin.replaceFirst("https://", "wss://") + wsPath
+            endpointOrigin.startsWith("http://") -> endpointOrigin.replaceFirst("http://", "ws://") + wsPath
+            else -> throw IllegalStateException("unsupported origin scheme")
+        }
     }
 }

@@ -52,6 +52,10 @@ enum class UserMessageKey {
     DESKTOP_REJECTED_PAIRING,
     /** F-VC54-C: the sealed credential is unreadable on this device (keystore/keyset lost). */
     CREDENTIAL_UNREADABLE,
+    /** F-VC55-B: Relay V2 account JWT is missing, expired, or revoked (HTTP 401). */
+    ACCOUNT_SIGN_IN_REQUIRED,
+    /** F-VC55-B: Relay V2 AUTH_FAILED — desktop belongs to another account or is unregistered. */
+    ACCOUNT_DEVICE_NOT_OWNED,
     SOMETHING_WENT_WRONG,
     SYNC_PROBLEM_REFRESHING,
     NETWORK_UNAVAILABLE,

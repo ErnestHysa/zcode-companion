@@ -222,10 +222,15 @@ class PairingLinkParserTest {
             }
             if (r is PairingLinkParser.Result.Ready) {
                 ready++
-                // Any Ready result MUST carry every required field non-blank.
-                assertTrue(r.link.deviceSid.startsWith("d_"))
-                assertTrue(r.link.passHash.isNotBlank())
-                assertTrue(r.link.issuedAtMs <= now + PairingLinkParser.FUTURE_GRACE_MS)
+                // Any Ready result MUST carry every required field non-blank for its generation.
+                assertTrue(r.link.deviceSid.isNotBlank())
+                if (r.link.relayVersion == com.zcode.android.core.common.RelayProtocolVersion.V1) {
+                    assertTrue(r.link.deviceSid.startsWith("d_"))
+                    assertTrue(r.link.passHash.isNotBlank())
+                    assertTrue(r.link.issuedAtMs <= now + PairingLinkParser.FUTURE_GRACE_MS)
+                } else {
+                    assertTrue(r.link.passHash.isEmpty())
+                }
                 assertTrue(r.link.appVersion.isNotBlank())
             }
         }

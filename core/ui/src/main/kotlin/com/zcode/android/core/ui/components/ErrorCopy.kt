@@ -43,6 +43,8 @@ fun userMessageRes(key: UserMessageKey): Int = when (key) {
     UserMessageKey.UNEXPECTED_ERROR_CODE -> R.string.err_msg_unexpected_error_code
     UserMessageKey.DESKTOP_REJECTED_PAIRING -> R.string.err_msg_desktop_rejected_pairing
     UserMessageKey.CREDENTIAL_UNREADABLE -> R.string.err_msg_credential_unreadable
+    UserMessageKey.ACCOUNT_SIGN_IN_REQUIRED -> R.string.err_msg_account_sign_in_required
+    UserMessageKey.ACCOUNT_DEVICE_NOT_OWNED -> R.string.err_msg_account_device_not_owned
     UserMessageKey.SOMETHING_WENT_WRONG -> R.string.err_msg_something_went_wrong
     UserMessageKey.SYNC_PROBLEM_REFRESHING -> R.string.err_msg_sync_problem_refreshing
     UserMessageKey.NETWORK_UNAVAILABLE -> R.string.err_msg_network_unavailable

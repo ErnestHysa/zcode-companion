@@ -102,6 +102,8 @@
     <string name="err_msg_unexpected_error_code">Unexpected error (code)</string>
     <string name="err_msg_desktop_rejected_pairing">The desktop rejected this pairing — generate a fresh QR code on the desktop and scan it again</string>
     <string name="err_msg_credential_unreadable">This device can\'t read its pairing credential — unpair (Settings → bottom of the list) and pair again</string>
+    <string name="err_msg_account_sign_in_required">Your ZCode account session expired — sign in again to reconnect</string>
+    <string name="err_msg_account_device_not_owned">This desktop isn\'t linked to your signed-in ZCode account — sign in with the same account as on your computer, or refresh the QR code</string>
     <string name="err_msg_something_went_wrong">Something went wrong</string>
     <string name="err_msg_sync_problem_refreshing">Sync problem — refreshing</string>
     <string name="err_msg_network_unavailable">Network unavailable — check your connection</string>

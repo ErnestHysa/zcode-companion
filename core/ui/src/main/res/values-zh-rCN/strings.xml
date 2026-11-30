@@ -82,6 +82,8 @@
     <string name="err_msg_unexpected_error_code">意外错误（代码）</string>
     <string name="err_msg_desktop_rejected_pairing">桌面端拒绝了此配对 — 请在桌面端重新生成二维码并重新扫描</string>
     <string name="err_msg_credential_unreadable">此设备无法读取配对凭据 — 请取消配对（设置页列表底部）后重新配对</string>
+    <string name="err_msg_account_sign_in_required">ZCode 账号登录已过期 — 请重新登录以恢复连接</string>
+    <string name="err_msg_account_device_not_owned">该电脑未绑定到当前登录的 ZCode 账号 — 请使用与电脑端相同的账号登录，或在桌面端刷新二维码</string>
     <string name="err_msg_something_went_wrong">出了点问题</string>
     <string name="err_msg_sync_problem_refreshing">同步出现问题 — 正在刷新</string>
     <string name="err_msg_network_unavailable">网络不可用 — 请检查连接</string>

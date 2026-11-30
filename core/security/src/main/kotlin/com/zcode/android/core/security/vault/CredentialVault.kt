@@ -71,18 +71,46 @@ class CredentialVault(
             sealedAtMs = secret.sealedAtMs,
             generation = generation,
             legacyRoute = link.legacyRoute,
+            relayVersion = link.relayVersion,
         )
         // Secret first, metadata second: an interrupted write can never yield metadata
         // without a decryptable secret (the metadata without secret is the unusable state).
         store.write(NAME_SECRET, sealed)
         store.write(NAME_METADATA, json.encodeToString(CredentialMetadata.serializer(), metadata).encodeToByteArray())
-        log.registerSecret(link.passHash) // INV-3: from here on the hash cannot reach any sink
+        // INV-3: register non-empty passHash (V2 links have passHash == ""; never register empty string).
+        if (link.passHash.isNotEmpty()) log.registerSecret(link.passHash)
         log.info(
             "vault.sealed",
-            if (rotated) "rotated generation=$generation" else "created",
+            (if (rotated) "rotated generation=$generation" else "created") + " relay=${link.relayVersion}",
             ZLog.LogContext(endpointId = metadata.endpointId),
         )
         return if (rotated) SealOutcome.Rotated(metadata) else SealOutcome.Created(metadata)
+    }
+
+    /**
+     * F-VC55-B: Relay V2 automatic device re-bind — when the desktop restarts and registers
+     * a new `deviceSid` under the same `deviceMid`, update the sealed pairing metadata in
+     * place without touching the account JWT or wiping local caches.
+     */
+    fun updateDeviceSid(
+        newDeviceSid: String,
+        newDesktopName: String? = null,
+        newDesktopAppVersion: String? = null,
+    ): CredentialMetadata? {
+        val existing = loadMetadata() ?: return null
+        val updated = existing.copy(
+            deviceSid = newDeviceSid,
+            desktopName = newDesktopName?.takeIf { it.isNotBlank() } ?: existing.desktopName,
+            desktopAppVersion = newDesktopAppVersion?.takeIf { it.isNotBlank() } ?: existing.desktopAppVersion,
+            generation = existing.generation + 1,
+        )
+        store.write(NAME_METADATA, json.encodeToString(CredentialMetadata.serializer(), updated).encodeToByteArray())
+        log.info(
+            "vault.rebound",
+            "sid=${newDeviceSid.take(8)}… generation=${updated.generation}",
+            ZLog.LogContext(endpointId = updated.endpointId),
+        )
+        return updated
     }
 
     // ----------------------------------------------------------------- loading
@@ -99,9 +127,8 @@ class CredentialVault(
     /**
      * The signing capability (§12.4). Decrypts in memory ONLY inside the closure;
      * neither the hash nor any derivable material is retained by the vault.
-     * When [preferKeystoreHmac] is set AND a keystore-resident HMAC key was imported
-     * at seal time, the returned signer computes proofs inside AndroidKeyStore and the
-     * sealed-envelope path is used only as the custody source for that import.
+     * Returns null for V2 pairings (which have no HMAC passHash and authenticate via
+     * [loadAccountJwtSource]).
      */
     fun loadSigner(preferKeystoreHmac: Boolean = false): CredentialSigner? {
         val sealed = store.read(NAME_SECRET) ?: return null
@@ -114,9 +141,97 @@ class CredentialVault(
         }
         val plaintext = runCatching { aead.decrypt(sealed, AD_SECRET) }.getOrNull()
             ?: return null.also { log.error("vault.decrypt.failed", "secret envelope undecryptable — treat as unpaired (fail-closed)") }
-        val secret = json.decodeFromString(CredentialSecret.serializer(), plaintext.decodeToString())
+        val secret = runCatching { json.decodeFromString(CredentialSecret.serializer(), plaintext.decodeToString()) }.getOrNull()
+            ?: return null
+        if (secret.passHash.isEmpty()) return null
         log.registerSecret(secret.passHash)
         return JcaCredentialSigner(secret.passHash)
+    }
+
+    // ------------------------------------------------ Relay V2 account custody (F-VC55-B)
+
+    /**
+     * Seal the ZCode account OAuth JWT for Relay V2 (`/api/v1/remote/token` & `/device`).
+     * Secret FIRST, metadata second; Tink AES-256-GCM wrapped by AndroidKeyStore; JWT
+     * registered with [ZLog.registerSecret] before any write (INV-3).
+     */
+    fun sealAccount(
+        endpointOrigin: String,
+        provider: String,
+        userId: String,
+        displayName: String,
+        avatarUrl: String?,
+        zcodeJwtToken: String,
+        businessAccessToken: String? = null,
+    ): AccountSealOutcome {
+        if (zcodeJwtToken.isBlank()) {
+            return AccountSealOutcome.Unavailable("empty account token")
+        }
+        log.registerSecret(zcodeJwtToken)
+        if (!businessAccessToken.isNullOrBlank()) log.registerSecret(businessAccessToken)
+        val aead = runCatching { obtainAead() }.getOrElse {
+            log.error("vault.account.unavailable", "secure storage unusable: ${it.javaClass.simpleName}")
+            return AccountSealOutcome.Unavailable("secure storage unusable: ${it.message ?: it.javaClass.simpleName}")
+        }
+        val now = clock()
+        val secret = AccountSecret(
+            zcodeJwtToken = zcodeJwtToken,
+            businessAccessToken = businessAccessToken?.takeIf { it.isNotBlank() },
+            sealedAtMs = now,
+        )
+        val sealed = aead.encrypt(json.encodeToString(AccountSecret.serializer(), secret).encodeToByteArray(), AD_ACCOUNT_SECRET)
+        val metadata = AccountMetadata(
+            endpointOrigin = endpointOrigin,
+            provider = provider,
+            userId = userId,
+            displayName = displayName,
+            avatarUrl = avatarUrl,
+            sealedAtMs = now,
+        )
+        store.write(NAME_ACCOUNT_SECRET, sealed)
+        store.write(NAME_ACCOUNT_METADATA, json.encodeToString(AccountMetadata.serializer(), metadata).encodeToByteArray())
+        log.info("vault.accountSealed", "provider=$provider origin=${endpointOrigin.take(40)}")
+        return AccountSealOutcome.Sealed(metadata)
+    }
+
+    /** Secret-free signed-in ZCode account view for UI/Settings, or null when signed out. */
+    fun loadAccountMetadata(): AccountMetadata? {
+        val raw = store.read(NAME_ACCOUNT_METADATA) ?: return null
+        return runCatching { json.decodeFromString(AccountMetadata.serializer(), raw.decodeToString()) }
+            .getOrNull()
+    }
+
+    /**
+     * Relay V2 JWT capability closure (§26.3 custody/capability split): decrypts in
+     * memory ONLY inside the capability; fail-closed null when absent or unreadable.
+     */
+    fun loadAccountJwtSource(): (() -> String)? {
+        val sealed = store.read(NAME_ACCOUNT_SECRET) ?: return null
+        val aead = runCatching { obtainAead() }.getOrElse {
+            log.error("vault.keyset.failed", "keyset unwrap failed — account JWT unreadable (fail-closed): ${it.message ?: it.javaClass.simpleName}")
+            return null
+        }
+        val plaintext = runCatching { aead.decrypt(sealed, AD_ACCOUNT_SECRET) }.getOrNull()
+            ?: return null.also { log.error("vault.accountDecrypt.failed", "account envelope undecryptable (fail-closed)") }
+        val secret = runCatching { json.decodeFromString(AccountSecret.serializer(), plaintext.decodeToString()) }.getOrNull()
+            ?: return null
+        if (secret.zcodeJwtToken.isBlank()) return null
+        log.registerSecret(secret.zcodeJwtToken)
+        return { secret.zcodeJwtToken }
+    }
+
+    /** Remove ONLY the paired desktop metadata/secret (keeps V2 account & direct tokens). */
+    fun wipePairingOnly() {
+        val s = store.delete(NAME_SECRET)
+        val m = store.delete(NAME_METADATA)
+        log.info("vault.pairingWiped", "secret=$s meta=$m")
+    }
+
+    /** Remove ONLY the signed-in ZCode account session (sign-out / switch account). */
+    fun wipeAccount() {
+        val s = store.delete(NAME_ACCOUNT_SECRET)
+        val m = store.delete(NAME_ACCOUNT_METADATA)
+        log.info("vault.accountWiped", "secret=$s meta=$m")
     }
 
     // ------------------------------------------------- direct endpoint tokens (§12.4)
@@ -229,6 +344,8 @@ class CredentialVault(
     companion object {
         const val NAME_METADATA = "credential.meta.v1"
         const val NAME_SECRET = "credential.secret.v1"
+        const val NAME_ACCOUNT_METADATA = "account.meta.v2"
+        const val NAME_ACCOUNT_SECRET = "account.secret.v2"
         const val NAME_KEYSET = "vault.keyset.v1"
         const val NAME_DIRECT_SECRET_PREFIX = "direct.secret.v1:"
         const val NAME_DIRECT_META_PREFIX = "direct.meta.v1:"
@@ -236,6 +353,7 @@ class CredentialVault(
         /** Tink associated-data domain separation (versioned; never derived from secrets). */
         val AD_SECRET = "zcode-pairing-credential/secret/v1".encodeToByteArray()
         val AD_METADATA = "zcode-pairing-credential/meta/v1".encodeToByteArray()
+        val AD_ACCOUNT_SECRET = "zcode-account-session/secret/v2".encodeToByteArray()
         val AD_DIRECT_SECRET = "zcode-direct-endpoint/token/v1".encodeToByteArray()
 
         fun directSecretName(endpointId: String) = NAME_DIRECT_SECRET_PREFIX + endpointId

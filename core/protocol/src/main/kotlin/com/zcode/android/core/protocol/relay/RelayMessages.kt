@@ -27,6 +27,19 @@ data class AuthInit(
     @SerialName("client_ts") val clientTs: Long,
 )
 
+/**
+ * Relay V2 `auth_init` (Desktop 3.18.1+ / 4.0.0+ `.strictObject()` schema `nM`):
+ * NO `role` field (role is bound to the short-lived WS2 token from `/api/v1/remote/token`),
+ * and `client_ts` is Unix SECONDS (`<= 253402300799`).
+ */
+@Serializable
+data class AuthInitV2(
+    val type: String = "auth_init",
+    @SerialName("device_sid") val deviceSid: String,
+    val meta: AuthMeta? = null,
+    @SerialName("client_ts") val clientTs: Long,
+)
+
 @Serializable
 data class AuthMeta(
     val platform: String? = null,
@@ -54,11 +67,21 @@ data class PairStatusAck(
     @SerialName("pair_status") val pairStatus: String,
 )
 
-/** Desktop heartbeat frame; terminal role mirrors it (bundle cadence: 10 s / 30 s watchdog). */
+/** Desktop heartbeat frame; terminal role mirrors it (V1 cadence: 10 s / 30 s watchdog). */
 @Serializable
 data class PairStatusQuery(
     val type: String = "pair_status_query",
     @SerialName("device_sid") val deviceSid: String,
+    @SerialName("client_ts") val clientTs: Long,
+)
+
+/**
+ * Relay V2 `pair_status_query` (Desktop 3.18.1+ / 4.0.0+ `.strictObject()` schema `oM`):
+ * NO `device_sid` field, and `client_ts` is Unix SECONDS (`<= 253402300799`).
+ */
+@Serializable
+data class PairStatusQueryV2(
+    val type: String = "pair_status_query",
     @SerialName("client_ts") val clientTs: Long,
 )
 
