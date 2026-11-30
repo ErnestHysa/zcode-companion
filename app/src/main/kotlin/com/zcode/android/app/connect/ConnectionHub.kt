@@ -185,6 +185,14 @@ class ConnectionHub(
      * but point at a dead desktop session). When Degraded for exactly that reason
      * AND the sealed credential is older than the §12.2 QR staleness window, the UI
      * offers a direct Re-pair action instead of a pointless Retry.
+     *
+     * F-VC54-A (field 2026-11-29, S918B on vc54): the desktop re-registering its
+     * relay session ALSO invalidates the credential at the RELAY itself — the cold
+     * start then lands FAILED with relay AUTH_FAILED (before the desktop is ever
+     * contacted; nothing desktop-side logs it), and the old DEGRADED+desktop-
+     * disconnected+old-seal gate NEVER matched. The relay's own re-pair verdict
+     * ([RecoveryAction.RE_PAIR], minus the desktop-approval TIMEOUT whose link was
+     * accepted) now suggests repair at ANY phase and ANY seal age.
      */
     private val sealedAtMs: Long? = vault.loadMetadata()?.sealedAtMs
 
@@ -192,12 +200,7 @@ class ConnectionHub(
         _phase,
         _lastError,
     ) { phase, error ->
-        // NOTE: combine with a finite flow (flow{emit}) FREEZES the stream when the
-        // finite side completes — staleness is captured once as a value instead.
-        phase == ConnectionPhase.DEGRADED &&
-            error?.developerDiagnostic?.contains("desktop-disconnected") == true &&
-            sealedAtMs != null &&
-            (System.currentTimeMillis() - sealedAtMs) > PAIRING_STALE_MS
+        repairSuggested(phase, error, sealedAtMs, System.currentTimeMillis())
     }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
 
     fun dismissError() {
@@ -1309,6 +1312,21 @@ class ConnectionHub(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val err = (e as? TransportFailure)?.error
+                // F-VC54-A (field 2026-11-29): EVERY connect failure is RECORDED — the
+                // relay-rejected credential class (relay AUTH_FAILED after the desktop
+                // re-registered its relay session) used to land FAILED with
+                // lastError == null: a bare "Connection failed" line, no face, and the
+                // Re-pair suggestion starved of its input. The same still-live-typed
+                // guard as the appErrors collector applies (a generic degraded-budget
+                // error never clobbers a typed disconnected-REMOTE one).
+                if (err != null &&
+                    !(
+                        err.messageKey == com.zcode.android.core.common.error.UserMessageKey.STILL_OFFLINE_CACHED &&
+                            _lastError.value?.messageKey == com.zcode.android.core.common.error.UserMessageKey.REMOTE_WORKSPACE_DISCONNECTED
+                    )
+                ) {
+                    _lastError.value = err
+                }
                 // F-P9-B (pass-9 Part L.A2): the typed disconnected-REMOTE error must
                 // reach the Connection Center's G67 card (render condition
                 // lastError.messageKey == REMOTE_WORKSPACE_DISCONNECTED) — the live
@@ -1317,6 +1335,7 @@ class ConnectionHub(
                 // the card never rendered and the recovery verb
                 // (workspace-reconnect-request) was UI-unreachable. The hub owns the
                 // surface: assign here, exactly what the appErrors collectors do.
+                // (F-VC54-A: the general assignment above subsumes this class.)
                 if (err != null &&
                     err.messageKey == com.zcode.android.core.common.error.UserMessageKey.REMOTE_WORKSPACE_DISCONNECTED &&
                     activeKind() == EndpointKind.RELAY_ZAI
@@ -1776,6 +1795,38 @@ class ConnectionHub(
     }
 
     private fun phaseOf(state: ConnectionStateMachine.ConnectionState): ConnectionPhase = connectionPhaseOf(state)
+}
+
+/**
+ * F-VC54-A: the relay's OWN re-pair verdict. [RecoveryAction.RE_PAIR] is attached to
+ * exactly the errors that mean "this pairing credential is no longer valid" — relay
+ * AUTH_FAILED, ws close 4011 SessionExpired / 4013 InvalidMobileConnection, and
+ * (F-VC54-G) relay WRONG_PARAM. The ONE exception is the desktop-approval TIMEOUT
+ * ([UserMessageKey.DESKTOP_APPROVAL_TIMEOUT]): that link was ACCEPTED and only the
+ * desktop's approval was missing — its own copy directs the user (fresh QR once the
+ * desktop is attached) and unpairing there would be wrong.
+ */
+internal fun isPairingRejectedError(error: com.zcode.android.core.common.error.AppError?): Boolean =
+    error != null &&
+        error.autoRecovery == com.zcode.android.core.common.error.RecoveryAction.RE_PAIR &&
+        error.messageKey != com.zcode.android.core.common.error.UserMessageKey.DESKTOP_APPROVAL_TIMEOUT
+
+/** §12.2 QR staleness window — top-level twin of the companion const for the pure rule. */
+internal val PAIRING_STALE_MS_TOP = ConnectionHub.PAIRING_STALE_MS
+
+/** The pure Re-pair suggestion rule (table-pinned in Pass0Vc54RepairSuggestionTest). */
+internal fun repairSuggested(
+    phase: ConnectionPhase,
+    error: com.zcode.android.core.common.error.AppError?,
+    sealedAtMs: Long?,
+    nowMs: Long,
+): Boolean {
+    if (phase == ConnectionPhase.CONNECTED) return false
+    if (isPairingRejectedError(error)) return true
+    return phase == ConnectionPhase.DEGRADED &&
+        error?.developerDiagnostic?.contains("desktop-disconnected") == true &&
+        sealedAtMs != null &&
+        (nowMs - sealedAtMs) > PAIRING_STALE_MS_TOP
 }
 
 /** Total §14.4.1 → UI mirror mapping (unit-tested: no state invented or dropped). */

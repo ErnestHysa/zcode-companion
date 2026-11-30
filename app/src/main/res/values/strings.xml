@@ -35,6 +35,9 @@
     <string name="conn_takeover_dismiss">Dismiss</string>
     <string name="conn_states_title">Connection states</string>
     <string name="conn_retry_action">Retry connection</string>
+    <!-- F-VC54-A: the relay-rejected pairing remedy (the connection center). -->
+    <string name="conn_repair_body">The relay rejected this pairing — retrying cannot succeed. Re-scan the QR code shown by your desktop to reconnect.</string>
+    <string name="conn_repair_action">Unpair and re-scan</string>
     <string name="conn_state_unpaired">No paired desktop. Scan the QR to pair.</string>
     <string name="conn_state_pairing">Validating a pairing link.</string>
     <string name="conn_state_authenticating">Proving identity to the relay.</string>

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +63,9 @@ fun ConnectionCenterScreen(
     onDismissError: () -> Unit,
     /** G67 (vc52 Phase 11): the Reconnect card's wire face (fires workspace-reconnect-request + retries). */
     onReconnectWorkspace: () -> Unit = {},
+    /** F-VC54-A: the relay rejected this pairing — offer the re-pair remedy (not Retry). */
+    suggestRepair: Boolean = false,
+    onRepairPairing: () -> Unit = {},
     onBack: () -> Unit,
     updateState: com.zcode.android.app.update.UpdateCheckState? = null,
     downloadState: com.zcode.android.app.update.DownloadState? = null,
@@ -394,6 +399,23 @@ fun ConnectionCenterScreen(
                     onClick = onRetry,
                     modifier = Modifier.padding(16.dp).testTag("connection_retry"),
                 ) { Text(stringResource(R.string.conn_retry_action)) }
+            }
+            // F-VC54-A (field 2026-11-29): a relay-REJECTED credential makes Retry
+            // pointless — it re-runs the same handshake with the same rejected
+            // credential and can never succeed. The center offers the re-pair
+            // remedy beside it, with the remedy's own copy.
+            if (suggestRepair) {
+                Text(
+                    text = stringResource(R.string.conn_repair_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Button(
+                    onClick = onRepairPairing,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.padding(16.dp).testTag("connection_repair_pairing"),
+                ) { Text(stringResource(R.string.conn_repair_action)) }
             }
             Spacer(Modifier.height(24.dp))
         }

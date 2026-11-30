@@ -597,6 +597,24 @@ fun TaskListScreen(
             }
             Spacer(Modifier.height(4.dp))
 
+            // F-VC54-A (field 2026-11-29): the Re-pair affordance renders in EVERY load
+            // state — the dead-credential wedge (relay AUTH_FAILED on a cold start)
+            // lands FAILED with an EMPTY task list, and the strip used to live inside
+            // ReadyBody only, so the state that needs it most never showed it.
+            if (state.suggestRepair) {
+                AttentionStrip(
+                    title = stringResource(R.string.tasks_repair_title),
+                    message = stringResource(R.string.tasks_repair_body),
+                    tone = com.zcode.android.core.ui.components.StatusTone.WAITING,
+                    actionLabel = stringResource(R.string.tasks_repair_action),
+                    onAction = onRepairPairing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("tasks_repair_strip"),
+                )
+            }
+
             Box(Modifier.fillMaxSize()) {
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -1261,18 +1279,9 @@ private fun ReadyBody(
                 modifier = Modifier.testTag("tasks_error_strip")
             )
         }
-        // Round-4: stale-pairing repair — Degraded on repeated desktop-disconnected
-        // with an old sealed QR. Retry is pointless; re-pairing is the remedy.
-        if (state.suggestRepair) {
-            AttentionStrip(
-                title = stringResource(R.string.tasks_repair_title),
-                message = stringResource(R.string.tasks_repair_body),
-                tone = com.zcode.android.core.ui.components.StatusTone.WAITING,
-                actionLabel = stringResource(R.string.tasks_repair_action),
-                onAction = onRepairPairing,
-                modifier = Modifier.testTag("tasks_repair_strip"),
-            )
-        }
+        // F-VC54-A: the repair strip moved to the SHARED body column above the load
+        // Crossfade — the dead-credential state is FAILED + EMPTY (no rows), and a
+        // ReadyBody-only strip never rendered exactly when it was needed most.
         val shownGroups = selectedWorkspaceKeyParam
             ?.let { key -> state.groups.filter { it.workspaceKey == key } }
             ?: state.groups

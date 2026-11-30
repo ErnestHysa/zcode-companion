@@ -1437,6 +1437,16 @@ private fun ConnectionCenterRoute(container: AppContainer, onBack: () -> Unit) {
                 }
             }
         },
+        // F-VC54-A (field 2026-11-29): the relay rejected this pairing — the center
+        // offers the re-pair remedy (wipe + back to the scanner), not a doomed Retry.
+        suggestRepair = container.hub.suggestRepair.collectAsState().value,
+        onRepairPairing = {
+            ccScope.launch {
+                container.log.info("nav.repairPairing", "user accepted the re-pair remedy")
+                container.pairingPort.unpair()
+                container.hub.onUnpaired()
+            }
+        },
         onBack = onBack,
         updateState = updateState,
         downloadState = downloadState,

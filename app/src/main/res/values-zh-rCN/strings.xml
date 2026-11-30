@@ -31,6 +31,9 @@
     <string name="conn_takeover_dismiss">关闭</string>
     <string name="conn_states_title">连接状态</string>
     <string name="conn_retry_action">重试连接</string>
+    <!-- F-VC54-A：中继已拒绝的配对的补救方案（连接中心）。 -->
+    <string name="conn_repair_body">中继已拒绝此配对 — 重试无法成功。请重新扫描桌面端显示的二维码以重新连接。</string>
+    <string name="conn_repair_action">取消配对并重新扫描</string>
     <string name="conn_state_unpaired">尚未配对桌面端。扫描二维码进行配对。</string>
     <string name="conn_state_pairing">正在验证配对链接。</string>
     <string name="conn_state_authenticating">正在向中继证明身份。</string>

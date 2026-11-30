@@ -154,4 +154,62 @@ class Pass0Vc54RepairSuggestionTest {
             runCatching { runBlocking { hub.onUnpaired() } }
         }
     }
+
+    /**
+     * F-VC54-A: the pure rule, table-pinned (the fix seam; every row is a recorded
+     * receipt class). CONNECTED never suggests; the relay-rejected classes
+     * (relay AUTH_FAILED / ws 4011 / ws 4013 / relay WRONG_PARAM — all carry
+     * autoRecovery=RE_PAIR post-fix) suggest at ANY phase and ANY seal age; the
+     * desktop-approval TIMEOUT is the excluded AUTH class; the round-4
+     * desktop-disconnected shape keeps its DEGRADED + stale-seal gate.
+     */
+    @Test
+    fun `F-VC54-A - the repair rule table`() {
+        fun err(
+            category: com.zcode.android.core.common.error.ErrorCategory,
+            diagnostic: String,
+            key: com.zcode.android.core.common.error.UserMessageKey? = null,
+            recovery: com.zcode.android.core.common.error.RecoveryAction? =
+                com.zcode.android.core.common.error.RecoveryAction.RECONNECT,
+        ) = com.zcode.android.core.common.error.AppError(
+            category = category,
+            userMessage = "x",
+            messageKey = key,
+            developerDiagnostic = diagnostic,
+            retryable = com.zcode.android.core.common.error.AppError.Retryable.NO,
+            recoverable = true,
+            autoRecovery = recovery,
+        )
+        val relayAuth = err(
+            com.zcode.android.core.common.error.ErrorCategory.AUTH,
+            "relay AUTH_FAILED",
+            com.zcode.android.core.common.error.UserMessageKey.PAIRING_EXPIRED,
+            com.zcode.android.core.common.error.RecoveryAction.RE_PAIR,
+        )
+        val approvalTimeout = err(
+            com.zcode.android.core.common.error.ErrorCategory.AUTH,
+            "pair status stayed pending",
+            com.zcode.android.core.common.error.UserMessageKey.DESKTOP_APPROVAL_TIMEOUT,
+            com.zcode.android.core.common.error.RecoveryAction.RE_PAIR,
+        )
+        val wrongParam = err(
+            com.zcode.android.core.common.error.ErrorCategory.AUTH,
+            "relay WRONG_PARAM — client-constructed request rejected",
+            com.zcode.android.core.common.error.UserMessageKey.DESKTOP_REJECTED_PAIRING,
+            com.zcode.android.core.common.error.RecoveryAction.RE_PAIR,
+        )
+        val desktopGone = err(
+            com.zcode.android.core.common.error.ErrorCategory.TRANSPORT,
+            "workspace-bridge-error: desktop-disconnected",
+        )
+        assertTrue("relay AUTH_FAILED at FAILED suggests (any seal age)", repairSuggested(ConnectionPhase.FAILED, relayAuth, "now".length.toLong().let { System.currentTimeMillis() }, System.currentTimeMillis()))
+        assertTrue("relay AUTH_FAILED at DEGRADED suggests", repairSuggested(ConnectionPhase.DEGRADED, relayAuth, null, System.currentTimeMillis()))
+        assertTrue("relay AUTH_FAILED with a FRESH seal still suggests (the relay said no)", repairSuggested(ConnectionPhase.FAILED, relayAuth, System.currentTimeMillis(), System.currentTimeMillis()))
+        assertTrue("WRONG_PARAM suggests (the desktop rejected the pairing)", repairSuggested(ConnectionPhase.FAILED, wrongParam, null, System.currentTimeMillis()))
+        assertTrue("CONNECTED never suggests", !repairSuggested(ConnectionPhase.CONNECTED, relayAuth, null, System.currentTimeMillis()))
+        assertTrue("the approval timeout does NOT suggest (the link was accepted)", !repairSuggested(ConnectionPhase.FAILED, approvalTimeout, null, System.currentTimeMillis()))
+        assertTrue("desktop-disconnected + DEGRADED + stale seal suggests (round-4 contract)", repairSuggested(ConnectionPhase.DEGRADED, desktopGone, System.currentTimeMillis() - 11 * 60_000, System.currentTimeMillis()))
+        assertTrue("desktop-disconnected + DEGRADED + FRESH seal does NOT (fresh keeps Retry)", !repairSuggested(ConnectionPhase.DEGRADED, desktopGone, System.currentTimeMillis(), System.currentTimeMillis()))
+        assertTrue("no error never suggests", !repairSuggested(ConnectionPhase.FAILED, null, null, System.currentTimeMillis()))
+    }
 }
