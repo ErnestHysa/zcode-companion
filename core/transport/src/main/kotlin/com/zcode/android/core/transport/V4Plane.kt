@@ -166,6 +166,17 @@ interface V4Plane {
         workspaceIdentity: String? = null,
     ): CommandAck
 
+    /**
+     * F-VC56-B: Desktop 3.18.1 `createSession` attaches the new task to a project
+     * when `projectId` rides the `sendConversationCommandV4` arg (`host/index.js` Wg).
+     */
+    suspend fun sendConversationCommandWithProject(
+        envelope: CommandEnvelope,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+        projectId: String? = null,
+    ): CommandAck = sendConversationCommand(envelope, workspacePath, workspaceIdentity)
+
     /** Scoped onDynamicConversationFrame listen (FIELD-KILLER #5) — idempotent per path. */
     fun ensureConversationListen(workspacePath: String?, workspaceIdentity: String?)
 
@@ -380,11 +391,50 @@ interface V4Plane {
     suspend fun usageEntitlementSnapshot(request: JsonObject = JsonObject(emptyMap())): JsonObject
 
     /**
-     * G20 (vc51): the coding-plan usage snapshot (usage-stats channel
-     * `getCodingPlanUsageSnapshot {range, timeZone}` - the desktop's
-     * CodingPlanUsageBar/LineChart data source). The domain decodes the faces.
+     * G20 (vc51) + F-VC56-D (Desktop 3.18.1): the coding-plan usage snapshot
+     * (`usage-stats.getCodingPlanUsageSnapshot`). Desktop 3.18.1 requires
+     * `preferredProviderId` (+ `accountAccess`) — omitting it throws `no_bigmodel_api_key`.
      */
     suspend fun codingPlanUsageSnapshot(range: String, timeZone: String?): JsonObject
+
+    suspend fun codingPlanUsageSnapshot(
+        range: String,
+        timeZone: String?,
+        preferredProviderId: String?,
+        accountAccess: JsonObject?,
+    ): JsonObject = codingPlanUsageSnapshot(range, timeZone)
+
+    /**
+     * F-VC56-A: Desktop 3.18.1 `project.readTree` — the authoritative project + task
+     * inventory (Desktop 3.18.1 removed `tasks[]` from `bootstrap-response`).
+     */
+    suspend fun projectReadTree(
+        includeDeleted: Boolean = false,
+        includeDeletedTasks: Boolean = false,
+    ): JsonObject = throw UnsupportedOperationException("project.readTree not implemented")
+
+    /**
+     * F-VC56-B: Desktop 3.18.1 `project.saveProject` — registers a newly created
+     * scratch workspace directory as a named project so it appears on desktop & phone.
+     */
+    suspend fun projectSave(
+        name: String,
+        roots: List<String>,
+        primaryRoot: String? = roots.firstOrNull(),
+    ): JsonObject = throw UnsupportedOperationException("project.saveProject not implemented")
+
+    /**
+     * F-VC56-D: Desktop 3.18.1 `memory.listProjectMemories` — returns `{workspaces: [...]}`
+     * normalized from the host's top-level array.
+     */
+    suspend fun memoryListProjectMemories(): JsonObject =
+        throw UnsupportedOperationException("memory.listProjectMemories not implemented")
+
+    /**
+     * F-VC56-D: Desktop 3.18.1 `memory.readProjectMemoryFile` — `{workspaceId, fileName}` → `{content, updatedAt}`.
+     */
+    suspend fun memoryReadProjectMemoryFile(workspaceId: String, fileName: String): JsonObject =
+        throw UnsupportedOperationException("memory.readProjectMemoryFile not implemented")
 
     /**
      * GAP-4 reset words (ADR-020 — the roadmap's second ruling is recorded in
@@ -895,6 +945,7 @@ internal class ChannelV4Plane(
         envelope: CommandEnvelope,
         workspacePath: String?,
         workspaceIdentity: String?,
+        projectId: String? = null,
     ): CommandAck {
         val fromSubscription = envelope.sessionId?.let { synchronized(subscriptionWorkspaces) { subscriptionWorkspaces[it] } }
         val target = host.workspaceTarget()
@@ -903,6 +954,7 @@ internal class ChannelV4Plane(
         val arg = buildJsonObject {
             wp?.let { put("workspacePath", JsonPrimitive(it)) }
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            projectId?.takeIf { it.isNotBlank() }?.let { put("projectId", JsonPrimitive(it)) }
             put("envelope", envelope.encode())
         }
         val raw = v4Call("sendConversationCommandV4", RpcValue.Obj(arg))
@@ -1485,12 +1537,30 @@ internal class ChannelV4Plane(
         }
     }
 
-    suspend fun botsList(): JsonObject =
-        when (val raw = channelCall("bots", "list", RpcValue.Arr(emptyList()), timeouts.v4CallTimeoutMs)) {
-            is RpcValue.Obj -> raw.json as JsonObject
-            is RpcValue.Arr -> buildJsonObject { put("bots", JsonArray(raw.items.map { (it as? RpcValue.Obj)?.json as? JsonObject ?: JsonObject(emptyMap()) })) }
-            else -> throw TransportFailure(ErrorMapping.protocolFault("bots.list result not an object"))
+    private fun isMethodNotFound(e: TransportFailure): Boolean {
+        val d = e.error.developerDiagnostic
+        return d.contains("Method not found", ignoreCase = true) ||
+            d.contains("unknownMethod", ignoreCase = true) ||
+            d.contains("unknownChannel", ignoreCase = true)
+    }
+
+    suspend fun botsList(): JsonObject {
+        // F-VC56-D (Desktop 3.18.1): the host exposes `bots.listBots()` returning BotConfig[].
+        // Fall back to legacy `bots.list` only when the host explicitly reports Method not found.
+        val raw = try {
+            channelCall("bots", "listBots", RpcValue.Arr(emptyList()), timeouts.v4CallTimeoutMs)
+        } catch (e: TransportFailure) {
+            if (!isMethodNotFound(e)) throw e
+            channelCall("bots", "list", RpcValue.Arr(emptyList()), timeouts.v4CallTimeoutMs)
         }
+        return when (raw) {
+            is RpcValue.Obj -> raw.json as JsonObject
+            is RpcValue.Arr -> buildJsonObject {
+                put("bots", JsonArray(raw.items.map { (it as? RpcValue.Obj)?.json as? JsonObject ?: JsonObject(emptyMap()) }))
+            }
+            else -> throw TransportFailure(ErrorMapping.protocolFault("bots.listBots result not an object"))
+        }
+    }
 
     suspend fun subagentsList(workspacePath: String?, workspaceIdentity: String?, provider: String?): JsonObject {
         val target = host.workspaceTarget()
@@ -1520,11 +1590,67 @@ internal class ChannelV4Plane(
     }
 
     suspend fun createScratchWorkspace(name: String): JsonObject {
-        val raw = v4Call("createScratchWorkspace", RpcValue.Obj(buildJsonObject {
-            put("name", JsonPrimitive(name))
-        }))
+        val params = buildJsonObject { put("name", JsonPrimitive(name)) }
+        // F-VC56-B (Desktop 3.18.1): `createScratchWorkspace` lives on the `file` channel
+        // (`fileService.createScratchWorkspace({ name })`), not on `zcode-agent`.
+        // Fall back to legacy `zcode-agent.createScratchWorkspace` only on Method not found.
+        val raw = try {
+            channelCall("file", "createScratchWorkspace", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.v4CallTimeoutMs)
+        } catch (e: TransportFailure) {
+            if (!isMethodNotFound(e)) throw e
+            v4Call("createScratchWorkspace", RpcValue.Obj(params))
+        }
         return ((raw as? RpcValue.Obj)?.json as? kotlinx.serialization.json.JsonObject)
             ?: throw TransportFailure(ErrorMapping.protocolFault("createScratchWorkspace result not an object"))
+    }
+
+    suspend fun projectReadTree(
+        includeDeleted: Boolean = false,
+        includeDeletedTasks: Boolean = false,
+    ): JsonObject {
+        val params = buildJsonObject {
+            put("includeDeleted", JsonPrimitive(includeDeleted))
+            put("includeDeletedTasks", JsonPrimitive(includeDeletedTasks))
+        }
+        val raw = channelCall("project", "readTree", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.controlRequestTimeoutMs)
+        return (raw as? RpcValue.Obj)?.json as? JsonObject
+            ?: throw TransportFailure(ErrorMapping.protocolFault("project.readTree result not an object"))
+    }
+
+    suspend fun projectSave(
+        name: String,
+        roots: List<String>,
+        primaryRoot: String? = roots.firstOrNull(),
+    ): JsonObject {
+        val params = buildJsonObject {
+            put("name", JsonPrimitive(name))
+            put("defaultName", JsonPrimitive(name))
+            put("roots", JsonArray(roots.map { JsonPrimitive(it) }))
+            primaryRoot?.let { put("primaryRoot", JsonPrimitive(it)) }
+        }
+        val raw = channelCall("project", "saveProject", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.v4CallTimeoutMs)
+        return (raw as? RpcValue.Obj)?.json as? JsonObject
+            ?: throw TransportFailure(ErrorMapping.protocolFault("project.saveProject result not an object"))
+    }
+
+    suspend fun memoryListProjectMemories(): JsonObject =
+        when (val raw = channelCall("memory", "listProjectMemories", RpcValue.Arr(emptyList()), timeouts.controlRequestTimeoutMs)) {
+            is RpcValue.Arr -> buildJsonObject {
+                put("workspaces", JsonArray(raw.items.map { (it as? RpcValue.Obj)?.json as? JsonObject ?: JsonObject(emptyMap()) }))
+            }
+            is RpcValue.Obj -> (raw.json as? JsonObject)
+                ?: throw TransportFailure(ErrorMapping.protocolFault("memory.listProjectMemories result not an object"))
+            else -> throw TransportFailure(ErrorMapping.protocolFault("memory.listProjectMemories result not a list"))
+        }
+
+    suspend fun memoryReadProjectMemoryFile(workspaceId: String, fileName: String): JsonObject {
+        val params = buildJsonObject {
+            put("workspaceId", JsonPrimitive(workspaceId))
+            put("fileName", JsonPrimitive(fileName))
+        }
+        val raw = channelCall("memory", "readProjectMemoryFile", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.controlRequestTimeoutMs)
+        return (raw as? RpcValue.Obj)?.json as? JsonObject
+            ?: throw TransportFailure(ErrorMapping.protocolFault("memory.readProjectMemoryFile result not an object"))
     }
 
     suspend fun offPeakTaskList(): JsonObject =
@@ -1627,12 +1753,19 @@ internal class ChannelV4Plane(
     // GAP-4 behind the typed-confirm gate (ADR-020: useCodingPlanReset is the
     // plane's ONE destructive-adjacent word).
 
-    suspend fun codingPlanUsageSnapshot(range: String, timeZone: String?): JsonObject =
+    suspend fun codingPlanUsageSnapshot(
+        range: String,
+        timeZone: String?,
+        preferredProviderId: String? = null,
+        accountAccess: JsonObject? = null,
+    ): JsonObject =
         usageStatsObject(
             "getCodingPlanUsageSnapshot",
             buildJsonObject {
                 put("range", JsonPrimitive(range))
                 timeZone?.let { put("timeZone", JsonPrimitive(it)) }
+                preferredProviderId?.let { put("preferredProviderId", JsonPrimitive(it)) }
+                accountAccess?.let { put("accountAccess", it) }
             },
         )
 

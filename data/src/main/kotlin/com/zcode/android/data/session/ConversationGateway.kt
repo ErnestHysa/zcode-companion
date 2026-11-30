@@ -130,6 +130,19 @@ interface CommandSender {
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): CommandAck
+
+    /** F-VC56-B: project-scoped command variant (Desktop 3.18.1 `createSession` `projectId`). */
+    suspend fun sendWithProject(
+        type: String,
+        sessionId: String?,
+        payload: JsonObject,
+        baseRevision: Long?,
+        baseLogEpoch: String?,
+        commandId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+        projectId: String? = null,
+    ): CommandAck = send(type, sessionId, payload, baseRevision, baseLogEpoch, commandId, workspacePath, workspaceIdentity)
 }
 
 interface ConversationGateway : CommandSender {
@@ -617,6 +630,28 @@ class RelayConversationGateway(
         commandId: String,
         workspacePath: String?,
         workspaceIdentity: String?,
+    ): CommandAck = sendWithProject(
+        type = type,
+        sessionId = sessionId,
+        payload = payload,
+        baseRevision = baseRevision,
+        baseLogEpoch = baseLogEpoch,
+        commandId = commandId,
+        workspacePath = workspacePath,
+        workspaceIdentity = workspaceIdentity,
+        projectId = null,
+    )
+
+    override suspend fun sendWithProject(
+        type: String,
+        sessionId: String?,
+        payload: JsonObject,
+        baseRevision: Long?,
+        baseLogEpoch: String?,
+        commandId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+        projectId: String?,
     ): CommandAck {
         val envelope = com.zcode.android.core.protocol.v4.CommandEnvelope.build(
             // FIELD (2026-10-01, vc22 device): the desktop binds boundClientId from OUR
@@ -632,7 +667,11 @@ class RelayConversationGateway(
             baseLogEpoch = baseLogEpoch,
             commandId = commandId, // minted once by the outbox — INV-4
         )
-        return transport.sendConversationCommand(envelope, workspacePath, workspaceIdentity)
+        return if (projectId != null) {
+            transport.sendConversationCommandWithProject(envelope, workspacePath, workspaceIdentity, projectId)
+        } else {
+            transport.sendConversationCommand(envelope, workspacePath, workspaceIdentity)
+        }
     }
 
     /** Test seam: forget the active subscription records (process-death simulation). */

@@ -1502,6 +1502,13 @@ class RelayTransport(
         workspaceIdentity: String?,
     ): CommandAck = plane.sendConversationCommand(envelope, workspacePath, workspaceIdentity)
 
+    override suspend fun sendConversationCommandWithProject(
+        envelope: CommandEnvelope,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+        projectId: String?,
+    ): CommandAck = plane.sendConversationCommand(envelope, workspacePath, workspaceIdentity, projectId)
+
     override suspend fun unsubscribeConversation(
         sessionId: String,
         workspacePath: String?,
@@ -1518,6 +1525,25 @@ class RelayTransport(
 
     override suspend fun codingPlanUsageSnapshot(range: String, timeZone: String?): JsonObject =
         plane.codingPlanUsageSnapshot(range, timeZone)
+
+    override suspend fun codingPlanUsageSnapshot(
+        range: String,
+        timeZone: String?,
+        preferredProviderId: String?,
+        accountAccess: JsonObject?,
+    ): JsonObject = plane.codingPlanUsageSnapshot(range, timeZone, preferredProviderId, accountAccess)
+
+    override suspend fun projectReadTree(includeDeleted: Boolean, includeDeletedTasks: Boolean): JsonObject =
+        plane.projectReadTree(includeDeleted, includeDeletedTasks)
+
+    override suspend fun projectSave(name: String, roots: List<String>, primaryRoot: String?): JsonObject =
+        plane.projectSave(name, roots, primaryRoot)
+
+    override suspend fun memoryListProjectMemories(): JsonObject =
+        plane.memoryListProjectMemories()
+
+    override suspend fun memoryReadProjectMemoryFile(workspaceId: String, fileName: String): JsonObject =
+        plane.memoryReadProjectMemoryFile(workspaceId, fileName)
 
     override fun ensureSessionsIndexListen(workspacePath: String?, workspaceIdentity: String?) =
         plane.ensureSessionsIndexListen(workspacePath, workspaceIdentity)

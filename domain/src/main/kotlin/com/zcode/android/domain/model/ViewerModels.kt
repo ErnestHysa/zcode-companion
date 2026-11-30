@@ -647,9 +647,11 @@ object SlashCatalogExtras {
     data class AgentEntryFull(val name: String, val description: String, val scope: String?, val enabled: Boolean)
 
     /**
-     * G30 (vc51 Phase 4B): the read-only bots viewer's row (the desktop's shared
-     * BotConfig subset, INV-8-tolerant: botId/provider/mode/workspacePath/activeTaskId/
-     * enabled; mode draft|task, deeper bot management is desktop-side).
+     * G30 (vc51 Phase 4B) + F-VC56-D (Desktop 3.18.1): the read-only bots viewer's row.
+     * Tolerant across both shapes:
+     *  - Desktop 3.18.1 `bots.listBots`: `{id, name?, displayName?, provider, replyMode?,
+     *    allowedWorkspaces?, enabled}`
+     *  - Legacy/mock seed: `{botId, provider, mode, workspacePath?, activeTaskId?, enabled}`
      */
     data class BotEntry(
         val botId: String,
@@ -658,19 +660,30 @@ object SlashCatalogExtras {
         val workspacePath: String?,
         val activeTaskId: String?,
         val enabled: Boolean,
+        val displayName: String? = null,
     )
 
     fun decodeBots(obj: JsonObject): List<BotEntry> =
         (obj["bots"] as? JsonArray)?.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
-            val botId = o.strOrNullN("botId")?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val botId = (o.strOrNullN("botId") ?: o.strOrNullN("id"))?.trim()?.takeIf { it.isNotEmpty() }
+                ?: return@mapNotNull null
+            val displayName = (o.strOrNullN("name") ?: o.strOrNullN("displayName"))
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            val allowedWorkspaces = (o["allowedWorkspaces"] as? JsonArray)
+                ?.mapNotNull { w -> (w as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotEmpty() } }
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
+            val mode = (o.strOrNullN("mode") ?: o.strOrNullN("replyMode"))
+                ?.trim()?.takeIf { it.isNotEmpty() } ?: "draft"
             BotEntry(
                 botId = botId,
                 provider = o.strOrNullN("provider") ?: "unknown",
-                mode = o.strOrNullN("mode") ?: "draft",
-                workspacePath = o.strOrNullN("workspacePath"),
+                mode = mode,
+                workspacePath = o.strOrNullN("workspacePath") ?: allowedWorkspaces,
                 activeTaskId = o.strOrNullN("activeTaskId"),
                 enabled = (o["enabled"] as? JsonPrimitive)?.content != "false",
+                displayName = displayName,
             )
         } ?: emptyList()
 

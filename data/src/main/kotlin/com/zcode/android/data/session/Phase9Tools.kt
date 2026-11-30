@@ -429,10 +429,21 @@ class Phase9Tools(private val transport: AppTransport) {
                 val mo = m as? JsonObject ?: return@mapNotNull null
                 val modelId = mo.strOrNull("modelId") ?: return@mapNotNull null
                 val config = mo["config"] as? JsonObject
+                val optionSpecs = config?.get("optionSpecs") as? JsonObject
+                val reasoningSpec = optionSpecs?.get("reasoningLevel") as? JsonObject
+                val reasoningLevels = (reasoningSpec?.get("values") as? JsonArray)
+                    ?.mapNotNull { v ->
+                        (v as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }
+                            ?.content?.trim()?.takeIf { it.isNotEmpty() }
+                    }
+                    ?: emptyList()
+                val enabled = (config?.get("enabled") as? JsonPrimitive)?.content != "false"
                 ModelOption(
                     id = modelId,
                     label = config?.strOrNull("label") ?: config?.strOrNull("displayName") ?: mo.strOrNull("label") ?: modelId,
+                    available = enabled,
                     badge = mo.strOrNull("badgeLabel") ?: config?.strOrNull("badgeLabel"),
+                    reasoningLevels = reasoningLevels,
                 )
             } ?: emptyList()
             ModelProviderOption(

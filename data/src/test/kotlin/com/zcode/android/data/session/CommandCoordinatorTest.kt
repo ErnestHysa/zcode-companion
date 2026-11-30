@@ -304,8 +304,9 @@ class CommandCoordinatorTest {
         val outcome = coordinator.createSession("/synthetic/ws", "synthetic-ws", "hello")
         assertTrue(outcome is CommandCoordinator.Outcome.Accepted)
         val payload = sender.payloads.single { it.first == "createSession" }.second
-        val config = payload["config"] as JsonObject
-        assertEquals("true", ((config["offPeakToolEnabled"] as kotlinx.serialization.json.JsonPrimitive).content))
+        // F-VC56-B (Desktop 3.18.1 Fc.createSession): offPeakToolEnabled belongs at top-level
+        // of createSession payload, NOT inside config (f4).
+        assertEquals("true", ((payload["offPeakToolEnabled"] as kotlinx.serialization.json.JsonPrimitive).content))
     }
 
     @Test
@@ -325,9 +326,9 @@ class CommandCoordinatorTest {
         val (coordinator, _) = coordinator(sender)
         val outcome = coordinator.createSession("/synthetic/ws", "synthetic-ws", "hello")
         assertTrue(outcome is CommandCoordinator.Outcome.Accepted)
-        val config = (sender.payloads.single { it.first == "createSession" }.second)["config"] as JsonObject
-        assertTrue("provider" !in config.keys, "no picked provider must not invent one on the wire")
-        assertTrue("model" !in config.keys, "no picked model must not invent one on the wire")
+        val configKeys = ((sender.payloads.single { it.first == "createSession" }.second)["config"] as? JsonObject)?.keys.orEmpty()
+        assertTrue("provider" !in configKeys, "no picked provider must not invent one on the wire")
+        assertTrue("model" !in configKeys, "no picked model must not invent one on the wire")
     }
 
     @Test

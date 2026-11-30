@@ -123,6 +123,12 @@ data class ModelOption(
     val available: Boolean = true,
     /** D4: the desktop picker's `badgeLabel` — a wire-fed display tag, never synthesized. */
     val badge: String? = null,
+    /**
+     * F-VC56-C: supported reasoning/thinking levels from Desktop 3.18.1's
+     * `model-selection.getView` (`config.optionSpecs.reasoningLevel.values`). Empty when
+     * the host did not report per-model levels (callers fall back to session-projected levels).
+     */
+    val reasoningLevels: List<String> = emptyList(),
 )
 data class ModeOption(val id: String, val label: String, val available: Boolean = true)
 
@@ -358,4 +364,10 @@ data class WorkspaceOption(
      * none (no badge — INV-1, never a guess).
      */
     val kind: String? = null,
+    /**
+     * F-VC56-A/B: Desktop 3.18.1 `project.readTree` project id (when backed by a
+     * desktop project). Threaded into `sendConversationCommandV4` on `createSession`
+     * so new tasks attach to that project instead of landing unclassified.
+     */
+    val projectId: String? = null,
 )

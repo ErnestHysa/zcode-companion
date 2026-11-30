@@ -111,9 +111,29 @@ class ViewerTools(private val transport: AppTransport) {
         }
     }
 
-    /** Phase 4C (C7): the scratch workspace — `{name}` → `{path}`; null = refused. */
+    /** Phase 4C (C7) + F-VC56-B: the scratch workspace — `{name}` → `{path}`; null = refused. */
     suspend fun createScratchWorkspace(name: String): String? =
         (transport.createScratchWorkspace(name)["path"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+
+    /** F-VC56-A: Desktop 3.18.1 `project.readTree` (projects + tasks). */
+    suspend fun projectReadTree(
+        includeDeleted: Boolean = false,
+        includeDeletedTasks: Boolean = false,
+    ): JsonObject = transport.projectReadTree(includeDeleted, includeDeletedTasks)
+
+    /** F-VC56-B: Desktop 3.18.1 `project.saveProject` → saved project object (`{id, ...}`). */
+    suspend fun projectSave(
+        name: String,
+        roots: List<String>,
+        primaryRoot: String? = roots.firstOrNull(),
+    ): JsonObject = transport.projectSave(name, roots, primaryRoot)
+
+    /** F-VC56-D: Desktop 3.18.1 `memory.listProjectMemories`. */
+    suspend fun memoryListProjectMemories(): JsonObject = transport.memoryListProjectMemories()
+
+    /** F-VC56-D: Desktop 3.18.1 `memory.readProjectMemoryFile`. */
+    suspend fun memoryReadProjectMemoryFile(workspaceId: String, fileName: String): JsonObject =
+        transport.memoryReadProjectMemoryFile(workspaceId, fileName)
 
     /**
      * `off-peak-task` channel `list` with the desktop's own list projection mirrored
@@ -202,12 +222,23 @@ class ViewerTools(private val transport: AppTransport) {
         UsageEntitlement.decode(transport.usageEntitlementSnapshot(request))
 
     /**
-     * G20 (vc51): the coding-plan usage snapshot (the desktop's plan charts'
-     * data source). Null = the channel refused - the section hides (its own
-     * honest-fault contract).
+     * G20 (vc51) + F-VC56-D (Desktop 3.18.1): the coding-plan usage snapshot (the
+     * desktop's plan charts' data source). Passes `preferredProviderId` + `accountAccess`
+     * when provided (required by Desktop 3.18.1's `Hm(preferredProviderId)` guard).
+     * Null = the channel refused - the section hides (its own honest-fault contract).
      */
-    suspend fun codingPlanUsage(range: String, timeZone: String?): CodingPlanUsageSnapshot? = try {
-        CodingPlanUsageSnapshot.decode(transport.codingPlanUsageSnapshot(range, timeZone))
+    suspend fun codingPlanUsage(
+        range: String,
+        timeZone: String?,
+        preferredProviderId: String? = null,
+        accountAccess: JsonObject? = null,
+    ): CodingPlanUsageSnapshot? = try {
+        val raw = if (preferredProviderId != null || accountAccess != null) {
+            transport.codingPlanUsageSnapshot(range, timeZone, preferredProviderId, accountAccess)
+        } else {
+            transport.codingPlanUsageSnapshot(range, timeZone)
+        }
+        CodingPlanUsageSnapshot.decode(raw)
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {

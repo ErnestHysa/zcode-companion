@@ -111,6 +111,9 @@ class TaskServiceClient(private val transport: AppTransport) {
             put("taskId", JsonPrimitive(taskId))
         })
 
+    suspend fun listTasks(workspacePath: String, workspaceIdentity: String?): List<JsonObject> =
+        taskListCall("listTasks", target(workspacePath, workspaceIdentity))
+
     suspend fun listPinnedTasks(workspacePath: String, workspaceIdentity: String?): List<JsonObject> =
         taskListCall("listPinnedTasks", target(workspacePath, workspaceIdentity))
 
@@ -398,21 +401,32 @@ class TaskServiceClient(private val transport: AppTransport) {
     ): JsonObject? = transport.channelCall(
         "feedback",
         "create",
-        RpcValue.Obj(buildJsonObject {
-            title?.takeIf { it.isNotBlank() }?.let { put("title", JsonPrimitive(it)) }
-            put("description", JsonPrimitive(description))
-            put("type", JsonPrimitive(type))
-            put("severity", JsonPrimitive("P2-中"))
-            put("module", JsonPrimitive("其它"))
-            put("source", JsonPrimitive("android-app"))
-            put("locale", JsonPrimitive(locale))
-            contact?.takeIf { it.isNotBlank() }?.let { put("contact", JsonPrimitive(it)) }
-        }),
+        // F-VC56-D: Desktop's feedback channel is a ProxyChannel (St.fromService),
+        // so promise call args MUST be array-wrapped (a bare Obj arrived as undefined).
+        RpcValue.Arr(
+            listOf(
+                RpcValue.Obj(
+                    buildJsonObject {
+                        title?.takeIf { it.isNotBlank() }?.let { put("title", JsonPrimitive(it)) }
+                        put("description", JsonPrimitive(description))
+                        put("type", JsonPrimitive(type))
+                        put("severity", JsonPrimitive("P2-中"))
+                        put("module", JsonPrimitive("其它"))
+                        put("source", JsonPrimitive("android-app"))
+                        put("locale", JsonPrimitive(locale))
+                        contact?.takeIf { it.isNotBlank() }?.let { put("contact", JsonPrimitive(it)) }
+                    },
+                ),
+            ),
+        ),
         30_000,
     ).let { (it as? RpcValue.Obj)?.json as? JsonObject }
 
     suspend fun feedbackList(): JsonObject? = transport.channelCall(
-        "feedback", "list", RpcValue.Obj(buildJsonObject { }), 30_000,
+        "feedback",
+        "list",
+        RpcValue.Arr(listOf(RpcValue.Obj(buildJsonObject { }))),
+        30_000,
     ).let { (it as? RpcValue.Obj)?.json as? JsonObject }
 
     private suspend fun offPeakCall(method: String, offPeakTaskId: String): JsonObject? {
@@ -425,10 +439,25 @@ class TaskServiceClient(private val transport: AppTransport) {
     data class Hit(val taskId: String, val title: String, val snippets: List<String>)
 
     /** H1.1: the desktop's full-text task search (searchable_text/snippets on the index). */
-    suspend fun searchTasks(workspacePath: String, workspaceIdentity: String?, query: String, limit: Int = 20): SearchResult {
+    suspend fun searchTasks(workspacePath: String, workspaceIdentity: String?, query: String, limit: Int = 20): SearchResult =
+        searchTasksAcross(listOf(workspacePath to workspaceIdentity), query, limit)
+
+    /** F-VC56-A: full-text task search across ALL known desktop workspaces (multi-project parity). */
+    suspend fun searchTasksAcross(
+        workspaceScopes: List<Pair<String, String?>>,
+        query: String,
+        limit: Int = 20,
+    ): SearchResult {
+        val uniqueScopes = workspaceScopes
+            .filter { it.first.isNotBlank() }
+            .distinctBy { (wp, wi) -> wi?.trim()?.takeIf { it.isNotEmpty() } ?: wp }
+        if (uniqueScopes.isEmpty()) return SearchResult(emptyList(), 0, false)
         val params = buildJsonObject {
             put("kind", JsonPrimitive("active"))
-            put("workspaceScopes", kotlinx.serialization.json.JsonArray(listOf(target(workspacePath, workspaceIdentity))))
+            put(
+                "workspaceScopes",
+                kotlinx.serialization.json.JsonArray(uniqueScopes.map { (wp, wi) -> target(wp, wi) }),
+            )
             put("sortBy", JsonPrimitive("updated"))
             put("search", JsonPrimitive(query))
             put("limit", JsonPrimitive(limit))

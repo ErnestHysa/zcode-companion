@@ -278,6 +278,8 @@ class CommandCoordinator(
         firstText: String,
         provider: String? = null,
         model: String? = null,
+        thought: String? = null,
+        projectId: String? = null,
     ): Outcome {
         if (connectionState() != ConnectionStateMachine.ConnectionState.CONNECTED) {
             log.warn("command.blockedOffline", "type=createSession")
@@ -286,19 +288,39 @@ class CommandCoordinator(
         if (firstText.isBlank()) return Outcome.Failed(null)
         ensureConversationListen(workspacePath, workspaceIdentity)
         val identityKey = workspaceIdentity?.trim()?.takeIf { it.isNotEmpty() } ?: workspacePath
+        // F-VC56-B/C (Desktop 3.18.1 Fc.createSession + f4):
+        //  - `offPeakToolEnabled` lives at TOP LEVEL of `createSession` payload (not inside `config`).
+        //  - `modelSelection` requires `options.reasoningLevel` when present (validateModelSelectionOptions
+        //    rejects `reasoning-level-missing`), so attach `modelSelection` on `firstInput` + `config`
+        //    whenever provider+model+thought are chosen, while keeping `config.provider`/`model`/`thought`
+        //    for full backwards compatibility.
+        val cleanProvider = provider?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanThought = thought?.trim()?.takeIf { it.isNotEmpty() }
+        val modelSelectionObj = if (cleanProvider != null && cleanModel != null && cleanThought != null) {
+            buildJsonObject {
+                put("providerId", JsonPrimitive(cleanProvider))
+                put("modelId", JsonPrimitive(cleanModel))
+                put("options", buildJsonObject { put("reasoningLevel", JsonPrimitive(cleanThought)) })
+            }
+        } else {
+            null
+        }
         val payload = buildJsonObject {
             put("workspaceId", identityKey)
-            put("firstInput", buildJsonObject { put("text", firstText) })
-            // FIELD (2026-10-12): model picker on task creation — the desktop's
-            // createSessionRequestedConfigSchema carries {provider, model} as the
-            // "requested override" for the new session (command.ts:30-41).
-            // G29 (vc51 Phase 4C): `offPeakToolEnabled = true` — without it the session
-            // never sees desktop-created off-peak tasks (the recorded gap).
-            put("config", buildJsonObject {
-                put("offPeakToolEnabled", JsonPrimitive(true))
-                provider?.let { put("provider", JsonPrimitive(it)) }
-                model?.let { put("model", JsonPrimitive(it)) }
+            put("offPeakToolEnabled", JsonPrimitive(true))
+            put("firstInput", buildJsonObject {
+                put("text", firstText)
+                modelSelectionObj?.let { put("modelSelection", it) }
             })
+            if (cleanProvider != null || cleanModel != null || cleanThought != null || modelSelectionObj != null) {
+                put("config", buildJsonObject {
+                    modelSelectionObj?.let { put("modelSelection", it) }
+                    cleanProvider?.let { put("provider", JsonPrimitive(it)) }
+                    cleanModel?.let { put("model", JsonPrimitive(it)) }
+                    cleanThought?.let { put("thought", JsonPrimitive(it)) }
+                })
+            }
         }
         val commandId = accept("createSession", sessionId = null, payload = payload)
             ?: return Outcome.BlockedOffline
@@ -311,6 +333,7 @@ class CommandCoordinator(
             payload = payload,
             workspacePath = workspacePath,
             workspaceIdentity = workspaceIdentity,
+            projectId = projectId,
         )
     }
 
@@ -705,22 +728,37 @@ class CommandCoordinator(
         payload: JsonObject,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
+        projectId: String? = null,
     ): Outcome {
         val state = outbox.get(commandId)?.state
         if (state == OutboxStateMachine.State.ACCEPTED_LOCALLY) {
             outbox.apply(commandId, OutboxStateMachine.Event.Transmit, clock())
         } // retry paths already moved the entry to TRANSMITTED (UserGatedRetry/AutoRetransmit)
         return try {
-            val ack = commands.send(
-                type = type,
-                sessionId = sessionId,
-                payload = payload,
-                baseRevision = outbox.get(commandId)?.baseRevision,
-                baseLogEpoch = outbox.get(commandId)?.baseLogEpoch,
-                commandId = commandId.raw,
-                workspacePath = workspacePath,
-                workspaceIdentity = workspaceIdentity,
-            )
+            val ack = if (projectId != null) {
+                commands.sendWithProject(
+                    type = type,
+                    sessionId = sessionId,
+                    payload = payload,
+                    baseRevision = outbox.get(commandId)?.baseRevision,
+                    baseLogEpoch = outbox.get(commandId)?.baseLogEpoch,
+                    commandId = commandId.raw,
+                    workspacePath = workspacePath,
+                    workspaceIdentity = workspaceIdentity,
+                    projectId = projectId,
+                )
+            } else {
+                commands.send(
+                    type = type,
+                    sessionId = sessionId,
+                    payload = payload,
+                    baseRevision = outbox.get(commandId)?.baseRevision,
+                    baseLogEpoch = outbox.get(commandId)?.baseLogEpoch,
+                    commandId = commandId.raw,
+                    workspacePath = workspacePath,
+                    workspaceIdentity = workspaceIdentity,
+                )
+            }
             outbox.apply(
                 commandId,
                 OutboxStateMachine.Event.Ack(ack.status, ack.reasonCode, ack.message, ack.revisionAtDecision),
