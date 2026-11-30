@@ -78,6 +78,9 @@ class ConnectionHub(
      * dispatcher (the Settings dialog calls [addDirectEndpoint] from Main).
      */
     private val probeDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    /** F-VC55-B: Relay V2 HTTP client for cold-start WS2 tokens + automatic device re-bind. */
+    private val v2Client: com.zcode.android.core.transport.RelayV2Client =
+        com.zcode.android.core.transport.RelayV2Client(log = log),
 ) {
 
     /**
@@ -194,13 +197,13 @@ class ConnectionHub(
      * ([RecoveryAction.RE_PAIR], minus the desktop-approval TIMEOUT whose link was
      * accepted) now suggests repair at ANY phase and ANY seal age.
      */
-    private val sealedAtMs: Long? = vault.loadMetadata()?.sealedAtMs
-
+    // F-VC55-H: read sealedAtMs dynamically from the vault (a fresh pairing after cold
+    // start used to see the startup-frozen null forever).
     val suggestRepair: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
         _phase,
         _lastError,
     ) { phase, error ->
-        repairSuggested(phase, error, sealedAtMs, System.currentTimeMillis())
+        repairSuggested(phase, error, vault.loadMetadata()?.sealedAtMs, System.currentTimeMillis())
     }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, false)
 
     fun dismissError() {
@@ -592,7 +595,7 @@ class ConnectionHub(
             endpointId = EndpointId(meta.endpointId),
             kind = com.zcode.android.domain.model.EndpointKind.RELAY_ZAI,
             displayName = meta.desktopName,
-            wsUrl = wsUrlForOrigin(meta.endpointOrigin),
+            wsUrl = wsUrlForOrigin(meta.endpointOrigin, meta.relayVersion),
             pairedAtMs = meta.sealedAtMs,
             deviceSid = meta.deviceSid,
             deviceMid = meta.deviceMid,
@@ -686,6 +689,9 @@ class ConnectionHub(
         _endpoint.value = relayEndpointFromMeta(meta)
         _endpointName.value = meta.desktopName
         _phase.value = phaseOf(transport.states.value)
+        if (meta.relayVersion == com.zcode.android.core.common.RelayProtocolVersion.V2) {
+            bindV2TransportCapabilities(meta.endpointOrigin)
+        }
         scope.launch {
             refreshRegistry()
             persistEndpoint(
@@ -693,10 +699,11 @@ class ConnectionHub(
                     id = meta.endpointId,
                     kind = EndpointKind.RELAY_ZAI,
                     displayName = meta.desktopName,
-                    wsUrl = wsUrlForOrigin(meta.endpointOrigin),
+                    wsUrl = wsUrlForOrigin(meta.endpointOrigin, meta.relayVersion),
                     deviceSid = meta.deviceSid,
                     deviceMid = meta.deviceMid,
                     desktopAppVersion = meta.desktopAppVersion,
+                    relayProtocolVersion = meta.relayVersion,
                 ),
             )
         }
@@ -1307,28 +1314,50 @@ class ConnectionHub(
                 return@launch
             }
             val meta = vault.loadMetadata() ?: return@launch
-            val signer = vault.loadSigner() ?: run {
-                // F-VC54-C: the metadata exists but the secret is unreadable (a wiped
-                // keystore) — pre-fix this set FAILED with NO error recorded: a bare
-                // "Connection failed" forever, with the repair suggestion starved.
-                _phase.value = ConnectionPhase.FAILED
-                _lastError.value = com.zcode.android.core.transport.ErrorMapping.credentialUnreadable()
-                log.warn("hub.credentialUnreadable", "sealed metadata without a readable secret — re-pair required")
-                return@launch
+            val isV2 = meta.relayVersion == com.zcode.android.core.common.RelayProtocolVersion.V2
+            val signer = if (isV2) {
+                if (vault.loadAccountJwtSource() == null) {
+                    _phase.value = ConnectionPhase.FAILED
+                    _lastError.value = com.zcode.android.core.transport.ErrorMapping.accountSignInRequired(
+                        "cold-start V2: no readable account JWT",
+                    )
+                    log.warn("hub.v2AccountMissing", "V2 pairing without readable account JWT — sign-in required")
+                    return@launch
+                }
+                bindV2TransportCapabilities(meta.endpointOrigin)
+                null
+            } else {
+                vault.loadSigner() ?: run {
+                    // F-VC54-C: the metadata exists but the secret is unreadable (a wiped
+                    // keystore) — pre-fix this set FAILED with NO error recorded: a bare
+                    // "Connection failed" forever, with the repair suggestion starved.
+                    _phase.value = ConnectionPhase.FAILED
+                    _lastError.value = com.zcode.android.core.transport.ErrorMapping.credentialUnreadable()
+                    log.warn("hub.credentialUnreadable", "sealed metadata without a readable secret — re-pair required")
+                    return@launch
+                }
             }
             val descriptor = EndpointDescriptor(
                 id = meta.endpointId,
                 kind = EndpointKind.RELAY_ZAI,
                 displayName = meta.desktopName,
-                wsUrl = wsUrlForOrigin(meta.endpointOrigin),
+                wsUrl = wsUrlForOrigin(meta.endpointOrigin, meta.relayVersion),
                 deviceSid = meta.deviceSid,
                 deviceMid = meta.deviceMid,
                 desktopAppVersion = meta.desktopAppVersion,
+                relayProtocolVersion = meta.relayVersion,
             )
             try {
-                transport.connect(descriptor) { nonce, role, sid -> signer.proof(nonce, role, sid) }
+                transport.connect(descriptor) { nonce, role, sid -> signer?.proof(nonce, role, sid) ?: "" }
                 refreshTasks()
-                persistEndpoint(descriptor)
+                val updatedMeta = vault.loadMetadata() ?: meta
+                persistEndpoint(
+                    descriptor.copy(
+                        deviceSid = updatedMeta.deviceSid,
+                        displayName = updatedMeta.desktopName,
+                        desktopAppVersion = updatedMeta.desktopAppVersion,
+                    ),
+                )
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val err = (e as? TransportFailure)?.error
@@ -1376,6 +1405,27 @@ class ConnectionHub(
                         // nothing): non-Failure exceptions MUST carry their message.
                         ?: "${e.javaClass.simpleName}: ${e.message?.take(120)}",
                 )
+            }
+        }
+    }
+
+    private fun bindV2TransportCapabilities(origin: String) {
+        transport.v2TokenProvider = com.zcode.android.core.transport.RelayTokenProvider {
+            val jwt = vault.loadAccountJwtSource()
+                ?: throw TransportFailure(ErrorMapping.accountSignInRequired("V2 cold-start token fetch: not signed in"))
+            v2Client.fetchTerminalToken(origin, jwt()).token
+        }
+        transport.v2DeviceRebinder = com.zcode.android.core.transport.RelayDeviceRebinder { currentSid, deviceMid ->
+            val jwt = vault.loadAccountJwtSource() ?: return@RelayDeviceRebinder null
+            val devices = v2Client.listDevices(origin, jwt())
+            val repl = com.zcode.android.core.transport.RelayV2Client.findReplacementDevice(devices, currentSid, deviceMid)
+                ?: return@RelayDeviceRebinder null
+            com.zcode.android.core.transport.ReboundDevice(repl.deviceSid, repl.name, repl.version)
+        }
+        transport.onDeviceRebound = { rebound ->
+            vault.updateDeviceSid(rebound.deviceSid, rebound.desktopName, rebound.desktopAppVersion)?.let { updated ->
+                _endpoint.value = relayEndpointFromMeta(updated)
+                _endpointName.value = updated.desktopName
             }
         }
     }

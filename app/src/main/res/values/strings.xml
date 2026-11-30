@@ -132,6 +132,8 @@
 <string name="settings_unpair_title">Unpair from %1$s?</string>
 <string name="settings_unpair_body">The pairing credential and cached data will be removed from this phone. You will need to scan the QR again to reconnect.</string>
 <string name="settings_unpair_action">Unpair</string>
+<string name="settings_account_row">ZCode account</string>
+<string name="settings_account_sub">%1$s (%2$s)</string>
 <string name="settings_not_paired_row">Not paired</string>
 <string name="settings_kind_direct">Direct server</string>
 <string name="settings_kind_relay">Relay (QR pairing)</string>

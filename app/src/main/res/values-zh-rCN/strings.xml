@@ -115,6 +115,8 @@
 <string name="settings_unpair_title">取消与 %1$s 的配对？</string>
 <string name="settings_unpair_body">配对凭据和缓存的数据将从此手机中移除。重新连接需要再次扫描二维码。</string>
 <string name="settings_unpair_action">取消配对</string>
+<string name="settings_account_row">ZCode 账号</string>
+<string name="settings_account_sub">%1$s（%2$s）</string>
 <string name="settings_not_paired_row">未配对</string>
 <string name="settings_kind_direct">直连服务器</string>
 <string name="settings_kind_relay">中继（二维码配对）</string>

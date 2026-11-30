@@ -395,7 +395,20 @@ fun SettingsScreen(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            val signedInAccount by container.pairingPort.signedInAccount.collectAsState()
+            if (signedInAccount != null) {
+                SettingsRow(
+                    title = stringResource(R.string.settings_account_row),
+                    subtitle = stringResource(
+                        R.string.settings_account_sub,
+                        signedInAccount!!.displayName,
+                        signedInAccount!!.provider,
+                    ),
+                    tag = "settings_zcode_account",
+                    onClick = {},
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
 
             Spacer(Modifier.height(16.dp))
             if (endpointName != null) {

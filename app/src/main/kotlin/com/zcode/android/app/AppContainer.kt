@@ -189,6 +189,17 @@ class AppContainer(context: Context) {
     val gate = AndroidBiometricGate(appContext, hostActivity = ::host)
     val transport = RelayTransport(wsFactory = OkHttpWsFactory(), log = log)
 
+    /** F-VC55-B: shared OkHttp client + Relay V2 OAuth & token/device clients. */
+    private val v2HttpClient = com.zcode.android.core.transport.RelayV2Client.defaultHttpClient()
+    val accountAuthClient = com.zcode.android.core.transport.ZCodeAccountAuthClient(
+        http = v2HttpClient,
+        log = log,
+    )
+    val relayV2Client = com.zcode.android.core.transport.RelayV2Client(
+        http = v2HttpClient,
+        log = log,
+    )
+
     /** Phase 10 (§11.4): the DIRECT transport — token capability bound per active endpoint. */
     val directTransport = com.zcode.android.core.transport.DirectTransport(
         tokenProvider = com.zcode.android.core.transport.TokenProvider { "" },
@@ -202,6 +213,21 @@ class AppContainer(context: Context) {
         gate = gate,
         transport = transport,
         log = log,
+        authClient = accountAuthClient,
+        v2Client = relayV2Client,
+        openBrowser = { url ->
+            runCatching {
+                startFromHost(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(url),
+                    ),
+                )
+            }.onFailure {
+                log.warn("oauth.browser.launchFailed", "${it.javaClass.simpleName}: ${it.message?.take(100)}")
+            }.isSuccess
+        },
+        authScope = processScope,
     )
 
     /** Phase 4 persistence (§43.2): process-scoped Room + DataStore stores/repositories. */
@@ -226,6 +252,7 @@ class AppContainer(context: Context) {
         drafts = stores.draftRepository,
         scope = processScope,
         log = log,
+        v2Client = relayV2Client,
     )
 
     init {
