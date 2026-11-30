@@ -208,13 +208,19 @@ object ErrorMapping {
             correlation = correlation,
         )
         "WRONG_PARAM" -> AppError(
-            category = ErrorCategory.INTERNAL,
+            // F-VC54-G (field 2026-11-29): the OFFICIAL client classes WRONG_PARAM the
+            // same as AUTH_FAILED — `invalid-mobile-connection`, a rejected pairing —
+            // and its remedy is a fresh QR. The old INTERNAL/UNEXPECTED_ERROR_CODE
+            // mapping rendered the literal "Unexpected error (code)" for what is an
+            // authoritative pairing rejection. AUTH + RE_PAIR puts it in the
+            // F-VC54-A repair class (and the pairing flow's re-scan path).
+            category = ErrorCategory.AUTH,
             userMessage = "The desktop rejected the pairing — generate a fresh QR code on the desktop and scan it again",
-            messageKey = UserMessageKey.UNEXPECTED_ERROR_CODE,
+            messageKey = UserMessageKey.DESKTOP_REJECTED_PAIRING,
             developerDiagnostic = "relay WRONG_PARAM — client-constructed request rejected (client bug class)",
             retryable = AppError.Retryable.NO,
             recoverable = false,
-            autoRecovery = RecoveryAction.LOCAL_REPORT,
+            autoRecovery = RecoveryAction.RE_PAIR,
             correlation = correlation,
         )
         else -> AppError(

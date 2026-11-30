@@ -51,7 +51,11 @@ class ErrorMappingTest {
         assertEquals(ErrorCategory.AUTH, ErrorMapping.relayError("AUTH_FAILED", null).category)
         assertEquals(ErrorCategory.SESSION, ErrorMapping.relayError("KICKED", null).category)
         assertEquals(ErrorCategory.SERVER, ErrorMapping.relayError("INTERNAL", null).category)
-        assertEquals(ErrorCategory.INTERNAL, ErrorMapping.relayError("WRONG_PARAM", null).category)
+        // F-VC54-G: WRONG_PARAM is a REJECTED PAIRING (the official client classes it
+        // with AUTH_FAILED — invalid-mobile-connection, remedy = a fresh QR), not
+        // an internal error: AUTH + RE_PAIR + the typed DESKTOP_REJECTED_PAIRING key.
+        assertEquals(ErrorCategory.AUTH, ErrorMapping.relayError("WRONG_PARAM", null).category)
+        assertEquals(RecoveryAction.RE_PAIR, ErrorMapping.relayError("WRONG_PARAM", null).autoRecovery)
         // unknown relay codes: generic copy, reported with correlation — never "unsupported"
         val unknown = ErrorMapping.relayError("SOMETHING_NEW", null)
         assertEquals(ErrorCategory.INTERNAL, unknown.category)

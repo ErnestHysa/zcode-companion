@@ -48,6 +48,8 @@ enum class UserMessageKey {
     DESKTOP_APPROVAL_TIMEOUT,
     RELAY_ERROR_RETRYING,
     UNEXPECTED_ERROR_CODE,
+    /** F-VC54-G: the desktop rejected the pairing request (relay WRONG_PARAM class). */
+    DESKTOP_REJECTED_PAIRING,
     SOMETHING_WENT_WRONG,
     SYNC_PROBLEM_REFRESHING,
     NETWORK_UNAVAILABLE,
