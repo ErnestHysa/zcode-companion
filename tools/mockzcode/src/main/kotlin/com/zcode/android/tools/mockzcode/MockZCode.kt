@@ -249,6 +249,25 @@ class MockZCode(
          *  - `usage-stats.getCodingPlanUsageSnapshot` requires `preferredProviderId` (else `no_bigmodel_api_key`)
          */
         @Volatile var strictDesktop3181: Boolean = false
+        /**
+         * F-VC57: Desktop 3.18.1 strict bridge-lifecycle & AcknowledgedRelayProtocol parity
+         * (also enabled automatically when [strictDesktop3181] is true):
+         *  - sticky `pendingBridgeInvalidation` re-sent TWICE on every `auth_ack` until a
+         *    fresh `bridgeSessionId` opens;
+         *  - `(bridgeSessionId, bridgeGeneration)` dedupe on `workspace-bridge-open`
+         *    (reusing the same identity never re-sends `Initialize`; degraded identity
+         *    rejected with "Degraded workspace bridge requires a new identity.");
+         *  - strict `expectedPhysicalSeq` / `settledFrameFingerprintsBySeq` enforcing
+         *    `remote.rpcFrame.physicalGap` and `remote.rpcFrame.conflictingDuplicate`.
+         */
+        @Volatile var strictBridgeLifecycle: Boolean = false
+        /** Sticky invalidated bridgeSessionId sent twice as `bridge-degraded` on connect until a new bridge opens. */
+        @Volatile var pendingBridgeInvalidationId: String? = null
+        @Volatile var pendingBridgeInvalidationReason: String = "terminal-owner-ended"
+        /** Count of `remote.rpcFrame.physicalGap` / `conflictingDuplicate` faults observed (test observability). */
+        val observedRawFaultReasons: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+        /** Every physical `seq` received in client `rpc-frame`s (test observability for multi-fragment sends). */
+        val observedClientPhysicalSeqs: MutableList<Long> = java.util.Collections.synchronizedList(ArrayList())
         /** Optional scripted `project.readTree` payload (`{projects:[...], tasks:[...]}`). */
         var projectTree: JsonObject? = null
         /** Optional scripted `memory.listProjectMemories` workspaces array. */
@@ -1307,6 +1326,7 @@ class MockZCode(
                         "server_ts" to JsonPrimitive(nowSec),
                     ),
                 )
+                if (pairStatus == "matched") emitPendingBridgeInvalidationIfArmed(ws)
                 scope.launch { events.emit(ServerEvent.AuthCompleted("terminal-v2")) }
             }
             "pair_status_query" -> {
@@ -1682,6 +1702,7 @@ class MockZCode(
         }
         sendTo(ws, mapOf("type" to JsonPrimitive("auth_ack"), "pair_status" to JsonPrimitive(pairStatus)))
         sendTo(ws, mapOf("type" to JsonPrimitive("pair_status_ack"), "pair_status" to JsonPrimitive(pairStatus)))
+        if (pairStatus == "matched") emitPendingBridgeInvalidationIfArmed(ws)
         scope.launch { events.emit(ServerEvent.AuthCompleted("terminal")) }
     }
 
@@ -1757,8 +1778,85 @@ class MockZCode(
 
     /** Inbound client frames are decoded WITH THE REAL CODEC (self-test grounding). */
     private val inboundAssembler = RelayFrameCodec.Assembler()
+    private val strictBridgeLock = Any()
+    @Volatile private var activeStrictBridgeId: String? = null
+    private var expectedClientPhysicalSeq: Long = 1L
+    private val settledClientFrameBySeq = HashMap<Long, String>()
+
+    private fun isStrictBridgeEnabled(): Boolean = script.strictBridgeLifecycle || script.strictDesktop3181
+
+    /** Emit Desktop 3.18.1's sticky `pendingBridgeInvalidation` TWICE (bD paired + onSendReady). */
+    private fun emitPendingBridgeInvalidationIfArmed(ws: okhttp3.WebSocket) {
+        val invId = script.pendingBridgeInvalidationId ?: return
+        val reason = script.pendingBridgeInvalidationReason
+        val envelope = RelayFrameCodec.encodeEnvelope(
+            json.encodeToString(
+                JsonObject.serializer(),
+                buildJsonObject {
+                    put("zcode_type", JsonPrimitive("bridge-degraded"))
+                    put("bridgeSessionId", JsonPrimitive(invId))
+                    put("reason", JsonPrimitive(reason))
+                },
+            ),
+        )
+        runCatching { ws.send(envelope) }
+        runCatching { ws.send(envelope) }
+    }
+
+    /** Test/rig helper: degrade the currently active bridge and arm sticky invalidation (Desktop 3.18.1 H()). */
+    fun degradeActiveBridge(reason: String = "rpc-transport-fault") {
+        val bid = synchronized(strictBridgeLock) {
+            val cur = activeStrictBridgeId ?: currentBridgeId ?: return
+            activeStrictBridgeId = null
+            script.pendingBridgeInvalidationId = cur
+            script.pendingBridgeInvalidationReason = reason
+            cur
+        }
+        val ws = terminalSocket ?: return
+        val envelope = RelayFrameCodec.encodeEnvelope(
+            json.encodeToString(
+                JsonObject.serializer(),
+                buildJsonObject {
+                    put("zcode_type", JsonPrimitive("bridge-degraded"))
+                    put("bridgeSessionId", JsonPrimitive(bid))
+                    put("reason", JsonPrimitive(reason))
+                },
+            ),
+        )
+        runCatching { ws.send(envelope) }
+    }
 
     private fun handleRpcFrame(payload: JsonObject) {
+        val seq = (payload["seq"] as? JsonPrimitive)?.content?.toLongOrNull()
+        if (seq != null) script.observedClientPhysicalSeqs.add(seq)
+        if (isStrictBridgeEnabled()) {
+            val frameBridgeId = payload.strOrNull("bridgeSessionId")
+            val dataBase64 = payload.strOrNull("dataBase64").orEmpty()
+            val faultCode: String? = synchronized(strictBridgeLock) {
+                val active = activeStrictBridgeId
+                if (active == null || frameBridgeId != active) {
+                    return // Desktop Fg(h, y): drops rpc-frames when no matching active bridge
+                }
+                if (seq != null) {
+                    val prev = settledClientFrameBySeq[seq]
+                    when {
+                        prev != null && prev != dataBase64 -> "remote.rpcFrame.conflictingDuplicate"
+                        prev != null -> return // idempotent duplicate resend (already settled)
+                        seq > expectedClientPhysicalSeq -> "remote.rpcFrame.physicalGap"
+                        else -> {
+                            settledClientFrameBySeq[seq] = dataBase64
+                            if (seq == expectedClientPhysicalSeq) expectedClientPhysicalSeq = seq + 1L
+                            null
+                        }
+                    }
+                } else null
+            }
+            if (faultCode != null) {
+                script.observedRawFaultReasons.add(faultCode)
+                degradeActiveBridge("rpc-transport-fault")
+                return
+            }
+        }
         val envelopeJson = RelayFrameCodec.encodeEnvelope(payload.toString())
         val results = try {
             inboundAssembler.handleEnvelope(envelopeJson)
@@ -1808,7 +1906,8 @@ class MockZCode(
         val seq = outSeq.addAndGet(1)
         val messageSeq = outMessageSeq.addAndGet(1)
         if (script.perFrameLatencyMs > 0) Thread.sleep(script.perFrameLatencyMs)
-        var envelopes = RelayFrameCodec.fragment(currentBridge(), 0, null, bytes, seq, messageSeq)
+        val gen = if (isStrictBridgeEnabled()) null else 0
+        var envelopes = RelayFrameCodec.fragment(currentBridge(), gen, null, bytes, seq, messageSeq)
             .map { it.envelopeJson }
         if (script.shuffleFragments && envelopes.size > 1) envelopes = envelopes.shuffled()
         if (script.corruptFragmentCrc && envelopes.isNotEmpty()) {
@@ -6262,7 +6361,46 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
             return
         }
         val recovery = payload.strOrNull("recoveryId")
-        currentBridgeId = payload.str("bridgeSessionId")
+        val requestedBridgeId = payload.str("bridgeSessionId")
+        val strictBridge = isStrictBridgeEnabled()
+        var reusedExistingBridge = false
+        if (strictBridge) {
+            val degradedMatch = synchronized(strictBridgeLock) {
+                script.pendingBridgeInvalidationId != null && script.pendingBridgeInvalidationId == requestedBridgeId
+            }
+            if (degradedMatch) {
+                scope.launch { events.emit(ServerEvent.BridgeError("unexpected-error")) }
+                sendRaw(
+                    RelayFrameCodec.encodeEnvelope(
+                        json.encodeToString(JsonObject.serializer(), buildJsonObject {
+                            put("zcode_type", JsonPrimitive("workspace-bridge-error"))
+                            put("requestId", JsonPrimitive(requestId))
+                            put("bridgeSessionId", JsonPrimitive(requestedBridgeId))
+                            put("reason", JsonPrimitive("unexpected-error"))
+                            put("error", JsonPrimitive("Degraded workspace bridge requires a new identity."))
+                        })
+                    )
+                )
+                return
+            }
+            synchronized(strictBridgeLock) {
+                if (activeStrictBridgeId != null && activeStrictBridgeId == requestedBridgeId) {
+                    // Desktop 3.18.1 qe(): same identity returns existing bridge promise —
+                    // NO fresh ChannelServer, NO re-sent Initialize, keeps seq state!
+                    reusedExistingBridge = true
+                } else {
+                    // Fresh identity: clears sticky pendingBridgeInvalidation, resets seq state.
+                    script.pendingBridgeInvalidationId = null
+                    activeStrictBridgeId = requestedBridgeId
+                    expectedClientPhysicalSeq = 1L
+                    settledClientFrameBySeq.clear()
+                    inboundAssembler.clear()
+                    outSeq.set(0)
+                    outMessageSeq.set(0)
+                }
+            }
+        }
+        currentBridgeId = requestedBridgeId
         scope.launch { events.emit(ServerEvent.BridgeOpened(payload.str("workspaceKey"), recovery)) }
         if (recovery != null) {
             // Bridge replay semantics (Phase 1 live-proven): re-opening with the same
@@ -6277,9 +6415,10 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     put("zcode_type", JsonPrimitive("workspace-bridge-ready"))
                     put("requestId", JsonPrimitive(requestId))
                     put("bridgeSessionId", JsonPrimitive(currentBridgeId))
-                    put("bridgeGeneration", JsonPrimitive(0))
+                    if (!strictBridge) put("bridgeGeneration", JsonPrimitive(0))
                     put("bridge", buildJsonObject {
                         put("kind", JsonPrimitive("local"))
+                        put("bridgeSessionId", JsonPrimitive(currentBridgeId))
                         put("workspaceKey", JsonPrimitive(workspace.workspaceKey))
                         put("workspacePath", JsonPrimitive(workspace.workspacePath))
                         workspace.workspaceIdentity?.let { put("workspaceIdentity", JsonPrimitive(it)) }
@@ -6288,7 +6427,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 })
             )
         )
-        if (script.sendInitializeAfterBridge) {
+        if (script.sendInitializeAfterBridge && !reusedExistingBridge) {
             sendLogicalFrame(initializeBytes())
         }
     }

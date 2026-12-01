@@ -216,7 +216,7 @@ object RelayFrameCodec {
                 // drops it from its replay buffer), and let the caller surface a counted
                 // non-fatal fault. Content NEVER merges (INV-14 holds); the affected
                 // v4 call simply times out and is retryable.
-                staged.remove(frame.bridgeSessionId to frame.messageSeq)
+                synchronized(staged) { staged.remove(frame.bridgeSessionId to frame.messageSeq) }
                 crcFaults.incrementAndGet()
                 return PoisonSignal(frame.bridgeSessionId, frame.messageSeq)
             }
@@ -233,25 +233,29 @@ object RelayFrameCodec {
             // independently and assemble assuming equal-size chunks with a short tail —
             // fragment 0's length is the chunk size whenever fragmentCount > 1.
             val key = frame.bridgeSessionId to frame.messageSeq
-            var entry = staged[key]
-            if (entry == null) {
-                if (staged.size >= RelayLimits.LOGICAL_FRAME_ASSEMBLY_MAX_CONCURRENT) {
-                    throw ProtocolException("too many concurrent assemblies (INV-5)")
+            val entry = synchronized(staged) {
+                var e = staged[key]
+                if (e == null) {
+                    if (staged.size >= RelayLimits.LOGICAL_FRAME_ASSEMBLY_MAX_CONCURRENT) {
+                        throw ProtocolException("too many concurrent assemblies (INV-5)")
+                    }
+                    e = Inbound.RpcFrame(
+                        bridgeSessionId = frame.bridgeSessionId,
+                        bridgeGeneration = frame.bridgeGeneration,
+                        recoveryId = frame.recoveryId,
+                        seq = frame.seq,
+                        messageSeq = frame.messageSeq,
+                        fragmentIndex = frame.fragmentIndex,
+                        fragmentCount = frame.fragmentCount,
+                        messageBytes = frame.messageBytes,
+                    )
+                    staged[key] = e
                 }
-                entry = Inbound.RpcFrame(
-                    bridgeSessionId = frame.bridgeSessionId,
-                    bridgeGeneration = frame.bridgeGeneration,
-                    recoveryId = frame.recoveryId,
-                    seq = frame.seq,
-                    messageSeq = frame.messageSeq,
-                    fragmentIndex = frame.fragmentIndex,
-                    fragmentCount = frame.fragmentCount,
-                    messageBytes = frame.messageBytes,
-                )
-                staged[key] = entry
+                if (e.parts.putIfAbsent(frame.fragmentIndex, chunk) != null) return null // duplicate fragment
+                if (e.parts.size < e.fragmentCount) return null
+                staged.remove(key)
+                e
             }
-            if (entry.parts.putIfAbsent(frame.fragmentIndex, chunk) != null) return null // duplicate fragment
-            if (entry.parts.size < entry.fragmentCount) return null
 
             // Assemble: equal chunk size from fragment 0 (never the tail when count > 1).
             val payload = ByteArray(entry.messageBytes)
@@ -271,7 +275,6 @@ object RelayFrameCodec {
                     part.copyInto(payload, offset)
                 }
             }
-            staged.remove(key)
             return Reassembled.Message(
                 bridgeSessionId = entry.bridgeSessionId,
                 messageSeq = entry.messageSeq,
@@ -279,7 +282,12 @@ object RelayFrameCodec {
             )
         }
 
-        fun stagedBridgeCount(): Int = staged.size
+        fun stagedBridgeCount(): Int = synchronized(staged) { staged.size }
+
+        /** F-VC57-D: drop partial multi-fragment assemblies from a dead connection. */
+        fun clear() {
+            synchronized(staged) { staged.clear() }
+        }
     }
 
     sealed class Reassembled {

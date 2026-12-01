@@ -179,18 +179,6 @@ class RelayTransport(
      */
     private var plane: ChannelV4Plane = newPlane()
 
-    /**
-     * Rotate the per-connection plane WITHOUT losing the subscription records:
-     * recover() re-subscribes from them after establish() — a fresh plane would
-     * erase the recovery set (regression caught by S9/S12/S13, fixed 2026-10-03).
-     */
-    private fun rotatePlane() {
-        val fresh = newPlane()
-        val previous = plane
-        synchronized(previous.subscriptions) { fresh.subscriptions.putAll(previous.subscriptions) }
-        plane = fresh
-    }
-
     private fun newPlane(channel: ChannelSession = ChannelSession()): ChannelV4Plane = ChannelV4Plane(
         channel = channel,
         host = object : ChannelV4Plane.Host {
@@ -238,14 +226,53 @@ class RelayTransport(
     @Volatile private var lastDeliveredMessageSeq: Long = 0
 
     /**
-     * Bridge identity. A `var` (Phase 6 field fix): after a bridge-ERROR failure the
-     * desktop-side bridge for this id is dead/wedged — re-opening the SAME id gets
-     * `desktop-disconnected` forever. Rotated on bridge-error failures; CLEAN socket
-     * loss keeps the id (the live-proven recovery replay path, Phase 1 finding).
+     * Bridge identity. Rotated on EVERY fresh connection in
+     * [resetWireStateForNewConnection] (F-VC57-B): Desktop 3.18.1 deduplicates
+     * `workspace-bridge-open` on `(bridgeSessionId, bridgeGeneration)` and reuses the
+     * old `ChannelServer` (never resending `Initialize` → 10 s deadlock) and old
+     * `AcknowledgedRelayProtocol` (seq=1 → `remote.rpcFrame.conflictingDuplicate`) if
+     * the same identity is sent again, and rejects degraded identities outright.
      */
-    private var bridgeSessionId: String = RelayFrameCodec.newBridgeSessionId()
+    @Volatile private var bridgeSessionId: String = RelayFrameCodec.newBridgeSessionId()
     @Volatile private var bridgeGeneration: Int? = null
     @Volatile private var recoveryId: String? = null
+    /** F-VC57-A/D: true only while `workspace-bridge-open` for [bridgeSessionId] is in flight or active. */
+    @Volatile private var bridgeOpenActive: Boolean = false
+    /** F-VC57-C: private plane used during handshake until helloAndInitialize succeeds. */
+    @Volatile private var handshakePlane: ChannelV4Plane? = null
+    /** F-VC57-E: serializes multi-fragment outSeq/outMessageSeq reservation + FIFO sendBuffer enqueue. */
+    private val outboundSeqLock = Any()
+
+    private fun rotateBridgeIdentity() {
+        bridgeSessionId = RelayFrameCodec.newBridgeSessionId()
+        bridgeGeneration = null
+        recoveryId = null
+    }
+
+    private fun failInFlightRequests(reason: String) {
+        val failure = Failure(transportLoss(reason))
+        val drained = synchronized(pendingControl) {
+            val all = pendingControl.values.toList()
+            pendingControl.clear()
+            all
+        }
+        drained.forEach { it.completeExceptionally(failure) }
+        authSignal?.let { signal ->
+            authSignal = null
+            signal.completeExceptionally(failure)
+        }
+        runCatching { handshakePlane?.channel?.close(reason) }
+        runCatching { plane.channel.close(reason) }
+    }
+
+    private fun closeActiveSocket(code: Int, reason: String) {
+        val oldJobs = ioJobs
+        ioJobs = emptyList()
+        val currentWs = ws
+        ws = null
+        currentWs?.let { runCatching { it.close(code, reason.take(60)) } }
+        for (j in oldJobs) j.cancel()
+    }
 
     private var heartbeatJob: Job? = null
     private var ackWatcherJob: Job? = null
@@ -259,7 +286,6 @@ class RelayTransport(
     @Volatile private var lastHeartbeatAckAt: Long = 0
     @Volatile private var lastPairStatus: String? = null
 
-    private val parseBuffer = Channel<String>(config.parseBufferCapacity)
     private val sendBuffer = Channel<String>(config.sendQueueCapacity)
 
     /** Unacked outbound logical messages: messageSeq → record (bounded by human rate; INV-5). */
@@ -434,9 +460,10 @@ class RelayTransport(
         val currentEndpoint = endpoint ?: error("connect() before endpoint")
         val isV2 = currentEndpoint.relayProtocolVersion == com.zcode.android.core.common.RelayProtocolVersion.V2
         val signer = signer ?: if (isV2) CredentialSigner { _, _, _ -> "" } else error("connect() before signer")
-        connectionCounter.incrementAndGet()
+        val myGen = connectionCounter.incrementAndGet()
         val ctx = bound()
         resetWireStateForNewConnection(ctx)
+        var attemptPlane: ChannelV4Plane? = null
         try {
             // ---- V2 token fetch (fresh short-lived token per socket; never logged — INV-3)
             val v2Token: String? = if (isV2) {
@@ -471,8 +498,8 @@ class RelayTransport(
             }
             ws = socket
 
-            // reader + parser + sender for THIS socket
-            startIoLoops(socket)
+            // reader + parser + sender for THIS socket (per-generation parse buffer)
+            startIoLoops(socket, myGen)
 
             // ---- terminal-role auth (§6.2 V1 / F-VC55-B V2; §11.5 auth timeout 15 s).
             // Signals are registered BEFORE the triggering send so early frames cannot race us.
@@ -610,14 +637,19 @@ class RelayTransport(
             }
             publishState()
 
-            // ---- Channel plane FIRST (race fix 2026-10-03): the server's {Initialize}
-            // follows the bridge-ready on the SAME socket — if the plane swap happened
-            // after openBridgeInternal() returned, the frame fed the DEAD channel and
-            // awaitInitialize timed out (device-suite flake, HistoryPagination/
-            // Phase8 class). The plane that establish() will use is wired BEFORE the
-            // bridge opens, so every frame from the new socket lands on it.
-            rotatePlane()
-            plane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes) }
+            // ---- Private handshake plane (F-VC57-C + 2026-10-03 race fix):
+            // Inbound rpc-frames for THIS attemptBridgeId route to `handshakePlane` as
+            // soon as `workspace-bridge-open` is sent, so Desktop's immediate `Initialize`
+            // frame lands on it without racing. Meanwhile the public `plane` stays closed
+            // until helloAndInitialize completes so background UI RPCs (e.g. Automations,
+            // Settings) can NEVER steal seq=1 before `bridge.open` finishes and trigger
+            // `remote.rpcFrame.physicalGap` / `conflictingDuplicate` on Desktop 3.18.1.
+            val freshPlane = newPlane()
+            synchronized(plane.subscriptions) { freshPlane.subscriptions.putAll(plane.subscriptions) }
+            val attemptBridgeId = bridgeSessionId
+            freshPlane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes, attemptBridgeId) }
+            attemptPlane = freshPlane
+            handshakePlane = freshPlane
             // ---- bridge + v4 hello (first connect: → CONNECTED here; recovery
             // path completes via RESYNC_* in recover() — RECOVERING must not exit via HELLO).
             val bridgeInfo = openBridgeInternal()
@@ -628,7 +660,10 @@ class RelayTransport(
             // without this write-back every subsequent call sends an empty workspace.
             applyDiscoveredWorkspace(bridgeInfo)
             val activeEp = endpoint ?: currentEndpoint
-            val hello = plane.helloAndInitialize(activeEp.id, activeEp.appVersion)
+            val hello = freshPlane.helloAndInitialize(activeEp.id, activeEp.appVersion)
+            // Atomically publish the initialized plane before moving to CONNECTED / resync.
+            plane = freshPlane
+            handshakePlane = null
             _capabilities.value = CapabilitySnapshot(
                 connectionId = hello.connectionId,
                 serverTimeMs = hello.serverTime,
@@ -654,13 +689,18 @@ class RelayTransport(
             // once per FRESH CONNECTION in resetWireStateForNewConnection() instead.
 
             heartbeatJob?.cancel()
-            heartbeatJob = scope.launch { heartbeatLoop() }
+            heartbeatJob = scope.launch { heartbeatLoop(myGen) }
             ackWatcherJob?.cancel()
-            ackWatcherJob = scope.launch { ackWatchLoop() }
+            ackWatcherJob = scope.launch { ackWatchLoop(myGen) }
             ctx.info("relay.connected", "connectionId=${hello.connectionId.take(8)}…")
-        } catch (e: Failure) {
-            handleEstablishFailure(e)
-            throw e
+        } catch (e: TransportFailure) {
+            // F-VC57-G: catch BASE TransportFailure (not only RelayTransport.Failure) so
+            // ChannelV4Plane errors (channel initialize timeout, wire version mismatch,
+            // channel closed) preserve their real AppError + diagnostic instead of
+            // collapsing into "connect failed: jl5" under R8.
+            val failure = if (e is Failure) e else Failure(e.error)
+            handleEstablishFailure(failure, myGen, attemptPlane)
+            throw failure
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             // F-P9-A: a timeout IS socket loss during ACQUISITION (§15-S1: "connection
             // loss during the Connecting/Authenticating acquisition states routes to
@@ -669,13 +709,20 @@ class RelayTransport(
             // ladder and no face (the pass-15 third variant: relay absent at the
             // cold-start connect → 10 s timeout → silent wedge, force-stop escape).
             val failure = Failure(ErrorMapping.timeout("connect", config.connectTimeoutMs))
-            handleEstablishFailure(failure)
+            handleEstablishFailure(failure, myGen, attemptPlane)
             throw failure
         } catch (e: CancellationException) {
+            runCatching { attemptPlane?.channel?.close("cancelled") }
+            if (handshakePlane === attemptPlane) handshakePlane = null
+            if (connectionCounter.get() == myGen) {
+                bridgeOpenActive = false
+                inConnectBootstrap = null
+            }
             throw e
         } catch (e: Exception) {
-            val failure = Failure(transportLoss("connect failed: ${e.javaClass.simpleName}"))
-            handleEstablishFailure(failure)
+            val detail = e.message?.take(100)?.let { ": $it" } ?: ""
+            val failure = Failure(transportLoss("connect failed: ${e.javaClass.simpleName}$detail"))
+            handleEstablishFailure(failure, myGen, attemptPlane)
             throw failure
         }
     }
@@ -707,11 +754,27 @@ class RelayTransport(
     }
 
     /**
-     * F-P9-A: the establish() failure machine-handling, shared by the Failure and
-     * timeout-class catches — honest terminal state, the typed-error surface, and the
-     * recovery loop arm (§14.4.1: "Reconnecting" must mean a loop IS running).
+     * F-P9-A + F-VC57-F: establish() failure machine-handling, shared by TransportFailure,
+     * timeout, and generic catches — generation-guarded so an orphaned establish() from a
+     * superseded connection can never sabotage a live recovery attempt.
      */
-    private suspend fun handleEstablishFailure(e: Failure) {
+    private suspend fun handleEstablishFailure(
+        e: Failure,
+        myGen: Long,
+        attemptPlane: ChannelV4Plane?,
+    ) {
+        runCatching { attemptPlane?.channel?.close("establish failed") }
+        if (handshakePlane === attemptPlane) handshakePlane = null
+        // F-VC57-F: if a newer connection generation already took over, do NOT touch
+        // ws, machine, inConnectBootstrap, or recoveryJob (field: relay-1 req-1 timed
+        // out 25 s later inside relay-4 and blew away relay-4's handshake).
+        if (connectionCounter.get() != myGen) {
+            bound().debug("relay.establish.superseded", "gen=$myGen superseded by ${connectionCounter.get()}")
+            return
+        }
+        bridgeOpenActive = false
+        inConnectBootstrap = null
+        closeActiveSocket(1000, "establish failed")
         // §14.4.1 honest terminal state on a failed connect — NEVER rest in
         // CONNECTING: auth-class → FAILED (re-scan); retryable classes →
         // RECONNECTING (the recovery loop may retry; budget → Degraded).
@@ -728,9 +791,7 @@ class RelayTransport(
             // The desktop refused THIS bridge (dead/wedged) — rotate the identity
             // so the retry opens a FRESH bridge instead of replaying into the
             // corpse forever (field: desktop-disconnected loop).
-            bridgeSessionId = RelayFrameCodec.newBridgeSessionId()
-            bridgeGeneration = null
-            recoveryId = null
+            rotateBridgeIdentity()
             bound().warn("bridge.rotated", "fresh bridgeSessionId for the next attempt")
         }
         if (e.error.category == com.zcode.android.core.common.error.ErrorCategory.AUTH) {
@@ -743,9 +804,10 @@ class RelayTransport(
         ) {
             safeMachine(ConnectionStateMachine.ConnectionEvent.SOCKET_LOST)
             // "Reconnecting" must mean a loop IS running (§14.4.1): self-heal here
-            // so EVERY caller (hub cold start, pairing retry) gets bounded retry →
-            // budget → Degraded instead of a stranded mid-state.
-            recoveryJob = scope.launch { runCatching { recover() } }
+            // ONLY when no recovery loop already owns the transport.
+            if (!recovering.get() && recoveryJob?.isActive != true) {
+                recoveryJob = scope.launch { runCatching { recover() } }
+            }
         }
         publishState()
     }
@@ -783,31 +845,45 @@ class RelayTransport(
      * new bridge's seq space).
      */
     private fun resetWireStateForNewConnection(ctx: ZLog.Bound) {
+        // F-VC57-F: tear down any lingering previous socket/loops and fail stale
+        // control/channel waits BEFORE opening a new connection so frames from the old
+        // socket can never bleed into the new generation.
+        closeActiveSocket(1000, "new connection")
+        failInFlightRequests("reconnecting")
+        handshakePlane = null
+        bridgeOpenActive = false
+        // F-VC57-B: ALWAYS rotate to a fresh bridgeSessionId whenever wire counters
+        // reset to 0 (unless a test recovery drill explicitly pinned recoveryId).
+        // Desktop 3.18.1 deduplicates workspace-bridge-open on (bridgeSessionId,
+        // bridgeGeneration), reusing the old ChannelServer (no Initialize → 10 s hang)
+        // and old AcknowledgedRelayProtocol (seq=1 → conflictingDuplicate) if reused.
+        if (recoveryId == null) {
+            bridgeSessionId = RelayFrameCodec.newBridgeSessionId()
+            bridgeGeneration = null
+        }
+        assembler.clear()
         lastDeliveredMessageSeq = 0
-        outSeq.set(0)
-        outMessageSeq.set(0)
-        synchronized(unacked) { unacked.clear() }
+        synchronized(outboundSeqLock) {
+            outSeq.set(0)
+            outMessageSeq.set(0)
+            synchronized(unacked) { unacked.clear() }
+            // Frames still queued for the DEAD socket must never reach the fresh one.
+            while (sendBuffer.tryReceive().isSuccess) { /* drop stale frame */ }
+        }
         // Pair status is PER-CONNECTION desktop state: a stale "matched" from the
         // previous connection would satisfy the F-PAIRSTATUS approval wait INSTANTLY
-        // on a re-pairing whose desktop approval hasn't happened yet (the poll would
-        // pass while the relay still holds pair_status=pending, and the bridge open
-        // would grind desktop-disconnected). Reset with the rest of the wire state.
+        // on a re-pairing whose desktop approval hasn't happened yet.
         lastPairStatus = null
         inConnectBootstrap = null
-        // Frames still queued for the DEAD socket must never reach the fresh one: they
-        // carry the previous connection's seqs (the new bridge's assembler would fault
-        // on the gap) — and in a storm they can land AFTER this reset via in-flight
-        // producers, so drain best-effort here.
-        while (sendBuffer.tryReceive().isSuccess) { /* drop stale frame */ }
         // Stale watch loops from the previous connection must not fire against the new
         // socket; they are relaunched at CONNECTED.
         heartbeatJob?.cancel()
         ackWatcherJob?.cancel()
-        ctx.debug("relay.wireReset", "per-connection seq state cleared")
+        ctx.debug("relay.wireReset", "per-connection seq state cleared bridge=${bridgeSessionId.take(16)}")
     }
 
     private suspend fun recoverLocked() {
-        ws?.let { runCatching { it.close(1000, "reconnect") } }
+        closeActiveSocket(1000, "reconnect")
         while (!closedByUs && !kicked) {
             if (machine.state == ConnectionStateMachine.ConnectionState.CONNECTED) return
             // Round-6 field fix: Degraded/FAILED/CLOSED mean USER ACTION REQUIRED —
@@ -818,6 +894,7 @@ class RelayTransport(
                 machine.state == ConnectionStateMachine.ConnectionState.FAILED ||
                 machine.state == ConnectionStateMachine.ConnectionState.CLOSED
             ) {
+                closeActiveSocket(1000, "recovery quiesced")
                 bound().warn("relay.recovery.quiesced", "machine=${machine.state} — user action required")
                 return
             }
@@ -825,6 +902,7 @@ class RelayTransport(
             val delayMs = reconnect.nextDelayMs()
             if (delayMs == null) {
                 // Attempt budget exhausted → Degraded (§14.4.1 table-verbatim path).
+                closeActiveSocket(1000, "budget exhausted")
                 safeMachine(ConnectionStateMachine.ConnectionEvent.RECONNECT_BUDGET_EXHAUSTED)
                 _appErrors.emit(ErrorMapping.degradedBudget("reconnect budget exhausted"))
                 return
@@ -860,7 +938,7 @@ class RelayTransport(
                             }
                             resynced = ack != null
                         } catch (e: TransportFailure) {
-                            bound().warn("relay.recovery.resyncFallback", "topic=${topic.take(48)}: ${e.message?.take(80)}")
+                            bound().warn("relay.recovery.resyncFallback", "topic=${topic.take(48)}: ${e.error.developerDiagnostic.take(80)}")
                         }
                     }
                     if (!resynced) {
@@ -895,7 +973,7 @@ class RelayTransport(
                 }
                 bound().info("relay.recovered", "subscriptions=${plane.subscriptions.size} snapshotReplace=$replaced")
                 return
-            } catch (e: Failure) {
+            } catch (e: TransportFailure) {
                 // Round-4 field finding: repeated desktop-disconnected (a TRANSPORT-
                 // class bridge rejection — NOT the SESSION branch below) is not
                 // transient: the relay holds no live desktop for this pairing and it
@@ -914,6 +992,7 @@ class RelayTransport(
                     }
                     consecutiveDesktopDisconnected++
                     if (consecutiveDesktopDisconnected >= DESKTOP_DISCONNECTED_DEGRADED_THRESHOLD) {
+                        closeActiveSocket(1000, "desktop-disconnected degraded")
                         safeMachine(ConnectionStateMachine.ConnectionEvent.RECONNECT_BUDGET_EXHAUSTED)
                         _appErrors.emit(ErrorMapping.bridgeError("desktop-disconnected"))
                         bound().warn(
@@ -932,6 +1011,7 @@ class RelayTransport(
                     // P1-GAP: lands FAILED (RECONNECTING --AUTH_FAILED--> FAILED) — the
                     // user action path, Retry-able via the F2 arm. Never loop auth
                     // failures (§12.6).
+                    closeActiveSocket(1000, "auth failed")
                     safeMachine(ConnectionStateMachine.ConnectionEvent.AUTH_FAILED)
                     _appErrors.emit(e.error)
                     return
@@ -946,6 +1026,7 @@ class RelayTransport(
                     // must KEEP RETRYING within the budget — returning here stranded
                     // the machine in RECONNECTING forever (Phase 6 field finding).
                     if (e.error.autoRecovery == com.zcode.android.core.common.error.RecoveryAction.RECONNECT) {
+                        closeActiveSocket(1000, "session takeover")
                         return
                     }
                     bound().warn("relay.reconnectFailed", e.error.developerDiagnostic)
@@ -960,7 +1041,7 @@ class RelayTransport(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                bound().warn("relay.reconnectFailed", "transport-class: ${e.javaClass.simpleName}")
+                bound().warn("relay.reconnectFailed", "transport-class: ${e.javaClass.simpleName}: ${e.message?.take(100)}")
             }
         }
     }
@@ -985,18 +1066,33 @@ class RelayTransport(
      * suppressed — their teardown (channel close, send-queue drain) would otherwise
      * sabotage the in-flight recovery.
      */
-    private fun onConnectionLost(reason: String) {
+    private fun onConnectionLost(reason: String, generation: Long = connectionCounter.get()) {
         if (closedByUs) return
+        // F-VC57-F: late loss signals from a SUPERSEDED socket generation must never
+        // disturb or poison the live connection or recovery loop.
+        if (generation != connectionCounter.get()) {
+            bound().debug("relay.lost.staleGen", "ignored stale gen=$generation current=${connectionCounter.get()} ($reason)")
+            return
+        }
         if (!recovering.compareAndSet(false, true)) {
+            // If THIS current-generation socket died while the recovery handshake is
+            // awaiting auth/control/channel, fail those waits fast instead of letting
+            // establish() hang until the 15-25 s timeout.
+            if (machine.state != ConnectionStateMachine.ConnectionState.CONNECTED) {
+                failInFlightRequests("$reason (handshake)")
+            }
             bound().warn("relay.lost.suppressed", "recovery already in flight ($reason)")
             return
         }
         bound().warn("relay.lost", reason)
-        plane.channel.close(reason)
+        bridgeOpenActive = false
+        failInFlightRequests(reason)
         heartbeatJob?.cancel()
         ackWatcherJob?.cancel()
         // Drain unsent frames — they were never transmitted; higher layers own retries.
-        while (sendBuffer.tryReceive().isSuccess) { /* drain */ }
+        synchronized(outboundSeqLock) {
+            while (sendBuffer.tryReceive().isSuccess) { /* drain */ }
+        }
         var transitioned = false
         when (machine.state) {
             ConnectionStateMachine.ConnectionState.CONNECTED,
@@ -1012,12 +1108,9 @@ class RelayTransport(
         }
         publishState()
         // Round-6 field fix: relaunch the recovery loop ONLY when this loss actually
-        // moved the machine to RECONNECTING. A loss while DEGRADED (e.g. the relay's
-        // DEVICE_OFFLINE push after a poisoned bridge) used to relaunch the loop,
-        // which then ran FULL auth+bootstrap+bridge handshakes in Degraded forever —
-        // a ~1/s connect storm that wedges the desktop's own relay session (feedback
-        // #328 class; observed freezing the macOS app on every phone retry).
+        // moved the machine to RECONNECTING.
         if (!transitioned) {
+            closeActiveSocket(1000, reason)
             recovering.set(false)
             return
         }
@@ -1032,12 +1125,15 @@ class RelayTransport(
                 recovering.set(false)
             }
         }
+        closeActiveSocket(1000, reason)
     }
 
     private fun onKicked() {
         kicked = true
+        bridgeOpenActive = false
         bound().warn("relay.kicked", "another terminal took over (§15.3)")
-        ws?.let { runCatching { it.close(1000, "kicked") } }
+        failInFlightRequests("kicked")
+        closeActiveSocket(1000, "kicked")
         heartbeatJob?.cancel()
         ackWatcherJob?.cancel()
         // Table-verbatim: live states → Reconnecting, then budget-exhausted → Degraded;
@@ -1101,9 +1197,9 @@ class RelayTransport(
         // running through the switch would re-enter establish() racing the next
         // connect for the socket and the machine.
         recoveryJob?.cancel()
-        plane.channel.close("endpoint switch")
-        ws?.let { runCatching { it.close(1000, "endpoint switch") } }
-        ws = null
+        bridgeOpenActive = false
+        failInFlightRequests("endpoint switch")
+        closeActiveSocket(1000, "endpoint switch")
         heartbeatJob?.cancel()
         ackWatcherJob?.cancel()
         machine.seed(ConnectionStateMachine.ConnectionState.UNPAIRED)
@@ -1112,17 +1208,17 @@ class RelayTransport(
 
     // ------------------------------------------------------------------ heartbeat
 
-    private suspend fun heartbeatLoop() {
+    private suspend fun heartbeatLoop(myGen: Long) {
         val ep = endpoint ?: return
         val deviceSid = ep.deviceSid ?: return
         val isV2 = ep.relayProtocolVersion == com.zcode.android.core.common.RelayProtocolVersion.V2
         // V2 official cadence is 5 s (vm=5000); V1 cadence is 10 s (config.heartbeatIntervalMs).
         val intervalMs = if (isV2) minOf(config.heartbeatIntervalMs, 5_000L) else config.heartbeatIntervalMs
-        while (currentCoroutineContext().isActive && !closedByUs && !kicked) {
+        while (currentCoroutineContext().isActive && !closedByUs && !kicked && connectionCounter.get() == myGen) {
             delay(intervalMs)
-            if (closedByUs || kicked) return
+            if (closedByUs || kicked || connectionCounter.get() != myGen) return
             if (clock() - lastHeartbeatAckAt > config.heartbeatWatchdogMs) {
-                onConnectionLost("heartbeat watchdog (no ack for ${config.heartbeatWatchdogMs}ms)")
+                onConnectionLost("heartbeat watchdog (no ack for ${config.heartbeatWatchdogMs}ms)", myGen)
                 return
             }
             cHeartbeatsSent.incrementAndGet()
@@ -1144,22 +1240,35 @@ class RelayTransport(
      * Channel-frame enqueue — NON-suspending (ChannelSession invokes onOutbound
      * synchronously inside caller coroutines): fragment, register for acks, trySend in
      * order. Overflow surfaces an error (INV-5) instead of blocking the caller.
+     *
+     * F-VC57-E: serialized under [outboundSeqLock] AND advances [outSeq] by
+     * `fragments.size` (not 1!). Multi-fragment sends previously reused seq+1 on the
+     * next frame (`remote.rpcFrame.conflictingDuplicate`), and unsynchronized concurrent
+     * coroutines could enqueue seq=2 ahead of seq=1 (`remote.rpcFrame.physicalGap`).
      */
-    private fun enqueueChannelFrame(bytes: ByteArray) {
-        val seq = outSeq.addAndGet(1)
-        val messageSeq = outMessageSeq.addAndGet(1)
-        val fragments = RelayFrameCodec.fragment(
-            bridgeSessionId, bridgeGeneration, recoveryId, bytes, seq, messageSeq,
-        )
-        val texts = fragments.map { it.envelopeJson }
-        synchronized(unacked) { unacked[messageSeq] = Unacked(texts, clock()) }
+    private fun enqueueChannelFrame(bytes: ByteArray, targetBridgeId: String = bridgeSessionId) {
+        val messageSeq: Long
+        val fragmentCount: Int
         var saturated = false
-        for (t in texts) if (!sendBuffer.trySend(t).isSuccess) saturated = true
+        synchronized(outboundSeqLock) {
+            // Compute fragments starting at next physical seq; advance outSeq by exact
+            // fragment count so multi-fragment sends never overlap the next message's seq.
+            val firstSeq = outSeq.get() + 1L
+            messageSeq = outMessageSeq.incrementAndGet()
+            val fragments = RelayFrameCodec.fragment(
+                targetBridgeId, bridgeGeneration, recoveryId, bytes, firstSeq, messageSeq,
+            )
+            outSeq.set(firstSeq + fragments.size - 1L)
+            fragmentCount = fragments.size
+            val texts = fragments.map { it.envelopeJson }
+            synchronized(unacked) { unacked[messageSeq] = Unacked(texts, clock()) }
+            for (t in texts) if (!sendBuffer.trySend(t).isSuccess) saturated = true
+        }
         if (saturated) scope.launch {
             _appErrors.emit(ErrorMapping.protocolFault("send queue saturated (INV-5 bound ${config.sendQueueCapacity})"))
         }
         cFramesSent.incrementAndGet()
-        bound().debug("rpc.send", "messageSeq=$messageSeq fragments=${texts.size} bytes=${bytes.size}")
+        bound().debug("rpc.send", "messageSeq=$messageSeq fragments=$fragmentCount bytes=${bytes.size}")
     }
 
     private suspend fun queueText(text: String) {
@@ -1175,31 +1284,28 @@ class RelayTransport(
         ws?.sendText(text)
     }
 
-    private suspend fun senderLoop(socket: Ws) {
+    private suspend fun senderLoop(socket: Ws, myGen: Long) {
         for (text in sendBuffer) {
-            if (closedByUs) return
+            if (closedByUs || ws !== socket || connectionCounter.get() != myGen) return
             if (!socket.sendText(text)) {
                 // FIELD (2026-10-01, vc20 device log): when THIS (current-generation)
-                // socket dies while the recovery handshake is using it, the handshake's
-                // in-flight calls (hello/initialize) would hang until the 10 s call
-                // timeout — the loss event is SUPPRESSED (recovery already in flight),
-                // so nothing else fails them. Closing the channel here makes the
-                // handshake fail fast and the recovery retry immediately. Old
-                // generations are ignored (their loops are stale; the live handshake
-                // is unaffected).
-                if (socket === ws && recovering.get()) {
-                    bound().warn("recovery.handshakeFastFail", "handshake socket send failed — failing in-flight calls")
-                    runCatching { plane.channel.close("send failed (handshake socket)") }
+                // socket dies while the recovery handshake is using it, fail fast.
+                if (socket === ws && connectionCounter.get() == myGen) {
+                    if (recovering.get()) {
+                        bound().warn("recovery.handshakeFastFail", "handshake socket send failed — failing in-flight calls")
+                        failInFlightRequests("send failed (handshake socket)")
+                    }
+                    onConnectionLost("send failed", myGen)
                 }
-                onConnectionLost("send failed")
                 return
             }
         }
     }
 
-    private suspend fun ackWatchLoop() {
-        while (currentCoroutineContext().isActive && !closedByUs && !kicked) {
+    private suspend fun ackWatchLoop(myGen: Long) {
+        while (currentCoroutineContext().isActive && !closedByUs && !kicked && connectionCounter.get() == myGen) {
             delay(config.ackResendMs)
+            if (closedByUs || kicked || connectionCounter.get() != myGen) return
             val now = clock()
             val resends: List<String> = synchronized(unacked) {
                 val out = ArrayList<String>()
@@ -1216,7 +1322,7 @@ class RelayTransport(
                                     )
                                 )
                             }
-                            onConnectionLost("ack grace exceeded")
+                            onConnectionLost("ack grace exceeded", myGen)
                             return
                         }
                         cResends.incrementAndGet()
@@ -1233,16 +1339,20 @@ class RelayTransport(
 
     // ------------------------------------------------------------------ reading
 
-    private fun startIoLoops(socket: Ws) {
+    private fun startIoLoops(socket: Ws, myGen: Long) {
         // Cancel the PREVIOUS connection's loops: late frames from a dead generation
-        // (e.g. a KICKED delivered on the half-closed old socket) must never drive the
-        // transport state of the new generation.
+        // (e.g. a KICKED or stale bridge-degraded delivered on the half-closed old socket)
+        // must never drive the transport state of the new generation.
+        // F-VC57-F: each connection owns its OWN parseBuffer so queued frames from a dead
+        // socket can mathematically never bleed into the next generation's parser.
+        val connParseBuffer = Channel<String>(config.parseBufferCapacity)
         val old = ioJobs
         ioJobs = listOf(
-            scope.launch { senderLoop(socket) },
+            scope.launch { senderLoop(socket, myGen) },
             scope.launch {
                 try {
-                    for (text in parseBuffer) {
+                    for (text in connParseBuffer) {
+                        if (ws !== socket || connectionCounter.get() != myGen) break
                         try {
                             handleMessage(text)
                         } catch (e: CancellationException) {
@@ -1259,17 +1369,20 @@ class RelayTransport(
             scope.launch {
                 try {
                     socket.incoming.collect { text ->
+                        if (ws !== socket || connectionCounter.get() != myGen) return@collect
                         // INV-5: bounded parse channel — on overflow drop + count + resync
                         // (correctness over completeness, §28.4).
-                        if (!parseBuffer.trySend(text).isSuccess) {
+                        if (!connParseBuffer.trySend(text).isSuccess) {
                             _appErrors.emit(ErrorMapping.protocolFault("parse buffer overflow → resync (INV-5)"))
-                            onConnectionLost("parse buffer overflow")
+                            onConnectionLost("parse buffer overflow", myGen)
                         }
                     }
                 } catch (e: CancellationException) {
                     // closing
                 } catch (e: Exception) {
-                    onConnectionLost("reader error: ${e.javaClass.simpleName}")
+                    onConnectionLost("reader error: ${e.javaClass.simpleName}", myGen)
+                } finally {
+                    connParseBuffer.close()
                 }
             },
             // Server-initiated CLOSE detection (Phase 6 regression fix): a clean close
@@ -1282,16 +1395,16 @@ class RelayTransport(
                 socket.closed.collect { closed ->
                     // Late close events from a SUPERSEDED socket must never drive the
                     // transport state of the current generation (§ startIoLoops note).
-                    if (ws !== generation) return@collect
+                    if (ws !== generation || connectionCounter.get() != myGen) return@collect
                     if (closedByUs) return@collect
                     when {
-                        !closed.expected -> onConnectionLost("abnormal close ${closed.code}: ${closed.reason.take(60)}")
+                        !closed.expected -> onConnectionLost("abnormal close ${closed.code}: ${closed.reason.take(60)}", myGen)
                         closed.code == 4009 -> onKicked()
                         closed.code == 4011 || closed.code == 4013 -> {
                             scope.launch { _appErrors.emit(ErrorMapping.closeCode(closed.code)) }
-                            onConnectionLost("auth-class close ${closed.code} (§12.6 re-scan)")
+                            onConnectionLost("auth-class close ${closed.code} (§12.6 re-scan)", myGen)
                         }
-                        else -> onConnectionLost("server close ${closed.code}")
+                        else -> onConnectionLost("server close ${closed.code}", myGen)
                     }
                 }
             },
@@ -1385,14 +1498,26 @@ class RelayTransport(
             onConnectionLost("protocol fault: ${e.message?.take(80)}")
             return
         }
+        val isConnected = machine.state == ConnectionStateMachine.ConnectionState.CONNECTED
+        val activeBridgeId = bridgeSessionId
         for (r in results) {
             when (r) {
                 is RelayFrameCodec.Reassembled.Message -> {
+                    // F-VC57-D: before CONNECTED, drop rpc-frames from stale/other bridges
+                    // so a late frame from a dead bridge can never advance
+                    // lastDeliveredMessageSeq=1 and swallow the new bridge's Initialize.
+                    if (!isConnected && (!bridgeOpenActive || r.bridgeSessionId != activeBridgeId)) {
+                        bound().debug(
+                            "rpc.recv.staleBridge",
+                            "ignored messageSeq=${r.messageSeq} frameBridge=${r.bridgeSessionId.take(16)} active=${activeBridgeId.take(16)} open=$bridgeOpenActive",
+                        )
+                        continue
+                    }
                     if (r.messageSeq <= lastDeliveredMessageSeq) continue // peer resend: idempotent drop
                     lastDeliveredMessageSeq = r.messageSeq
-                    sendNow(RelayFrameCodec.encodeAck(bridgeSessionId, bridgeGeneration, recoveryId, r.messageSeq))
+                    sendNow(RelayFrameCodec.encodeAck(activeBridgeId, bridgeGeneration, recoveryId, r.messageSeq))
                     try {
-                        plane.channel.onFrame(r.payload)
+                        (handshakePlane ?: plane).channel.onFrame(r.payload)
                     } catch (e: ProtocolException) {
                         // INV-8: geometry sound, payload not a decodable Channel frame —
                         // count + surface, never crash (corpus-replay path hits this by design).
@@ -1401,13 +1526,15 @@ class RelayTransport(
                     }
                 }
                 is RelayFrameCodec.Reassembled.Ack -> {
+                    if (r.bridgeSessionId != activeBridgeId) continue
                     synchronized(unacked) { unacked.remove(r.ackMessageSeq) }
                 }
                 is RelayFrameCodec.Reassembled.Poison -> {
+                    if (!isConnected && (!bridgeOpenActive || r.bridgeSessionId != activeBridgeId)) continue
                     // FIELD-KILLER #9: ACK the corrupted message so the relay stops
                     // redelivering it on every reconnect; surface a counted fault; the
                     // connection STAYS UP (INV-14: content never merges).
-                    sendNow(RelayFrameCodec.encodeAck(bridgeSessionId, bridgeGeneration, recoveryId, r.messageSeq))
+                    sendNow(RelayFrameCodec.encodeAck(r.bridgeSessionId, bridgeGeneration, recoveryId, r.messageSeq))
                     malformedChannelFrames.incrementAndGet()
                     scope.launch { _appErrors.emit(ErrorMapping.serializationFault("dropped corrupted message (counted): ${r.reason}")) }
                 }
@@ -1430,18 +1557,36 @@ class RelayTransport(
                 scope.launch { emitInbound(InboundFrame.ControlPayload(type, payload)) }
             }
             "bridge-degraded" -> {
-                bound().warn("bridge.degraded", (payload["reason"] as? JsonPrimitive)?.content ?: "")
-                // FIELD (2026-10-01, vc20 device log): a bridge-degraded that arrives
-                // DURING the recovery handshake (recovering=true → the loss below is
-                // suppressed) means the relay killed the bridge we are mid-hello on.
-                // Fail the handshake's in-flight calls NOW; otherwise they hang for
-                // the 10 s call timeout before the retry (observed: two consecutive
-                // 10 s stalls per recovery in the field).
-                if (recovering.get()) {
-                    runCatching { plane.channel.close("bridge-degraded (handshake)") }
+                val reason = (payload["reason"] as? JsonPrimitive)?.content ?: ""
+                val frameBridgeId = (payload["bridgeSessionId"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                val frameBridgeGen = (payload["bridgeGeneration"] as? JsonPrimitive)?.content?.toIntOrNull()
+                val activeBridgeId = bridgeSessionId
+                val activeBridgeGen = bridgeGeneration
+                // F-VC57-A: Desktop 3.18.1 keeps `pendingBridgeInvalidation` sticky across
+                // disconnects (>3 s `terminal-owner-ended` or prior `rpc-transport-fault`)
+                // and re-sends `bridge-degraded` TWICE on every `paired`/`onSendReady`
+                // until a fresh `workspace-bridge-open` arrives with a new identity.
+                // Never let a stale invalidation for an OLD bridge close our fresh
+                // ChannelSession or kill our brand-new connection!
+                val matchesActiveBridge = bridgeOpenActive &&
+                    (frameBridgeId == null || frameBridgeId == activeBridgeId) &&
+                    (frameBridgeGen == null || activeBridgeGen == null || frameBridgeGen == activeBridgeGen)
+                if (!matchesActiveBridge) {
+                    bound().debug(
+                        "bridge.degraded.stale",
+                        "ignored reason=$reason frameBridge=${frameBridgeId?.take(16)} activeBridge=${activeBridgeId.take(16)} open=$bridgeOpenActive",
+                    )
+                    return
                 }
-                scope.launch { _appErrors.emit(ErrorMapping.protocolFault("bridge-degraded")) }
-                onConnectionLost("bridge-degraded")
+                bound().warn("bridge.degraded", "reason=$reason bridge=${activeBridgeId.take(16)}")
+                bridgeOpenActive = false
+                // Desktop already disposed this bridge and rejects reopening the same
+                // identity ("Degraded workspace bridge requires a new identity.").
+                rotateBridgeIdentity()
+                runCatching { handshakePlane?.channel?.close("bridge-degraded ($reason)") }
+                runCatching { plane.channel.close("bridge-degraded ($reason)") }
+                scope.launch { _appErrors.emit(ErrorMapping.protocolFault("bridge-degraded: $reason")) }
+                onConnectionLost("bridge-degraded: $reason")
             }
             else -> scope.launch { emitInbound(InboundFrame.ControlPayload(type, payload)) }
         }
@@ -1981,9 +2126,19 @@ class RelayTransport(
             workspaceKey = workspaceKey,
             taskId = taskId,
         )
-        val response = controlRequest(requestId, encodeJson.encodeToString(open), config.bridgeTimeoutMs)
+        // Mark bridge opening BEFORE transmitting workspace-bridge-open so Desktop's
+        // immediate Initialize frame (arriving right behind workspace-bridge-ready on
+        // the same socket) is accepted for this bridgeSessionId.
+        bridgeOpenActive = true
+        val response = try {
+            controlRequest(requestId, encodeJson.encodeToString(open), config.bridgeTimeoutMs)
+        } catch (e: Throwable) {
+            bridgeOpenActive = false
+            throw e
+        }
         val zt = (response["zcode_type"] as? JsonPrimitive)?.content
         if (zt == "workspace-bridge-error") {
+            bridgeOpenActive = false
             // The reason field is the ONLY diagnostic production gives — preserve it
             // verbatim in the error (and the log); never discard it again.
             val reason = (response["reason"] as? JsonPrimitive)?.content ?: "unspecified"
@@ -2017,11 +2172,12 @@ class RelayTransport(
 
     override suspend fun close(reason: String) {
         closedByUs = true
+        bridgeOpenActive = false
         heartbeatJob?.cancel()
         ackWatcherJob?.cancel()
-        plane.channel.close(reason)
-        ws?.let { runCatching { it.close(1000, reason) } }
-        ws = null
+        failInFlightRequests(reason)
+        handshakePlane = null
+        closeActiveSocket(1000, reason)
         bound().info("relay.closed", reason)
     }
 

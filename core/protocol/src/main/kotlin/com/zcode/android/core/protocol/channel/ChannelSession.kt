@@ -51,6 +51,7 @@ class ChannelSession(
         when (val incoming = ChannelWire.decodeIncoming(bytes)) {
             is ChannelWire.Incoming.Initialize -> {
                 synchronized(lock) {
+                    if (closedReason != null) return
                     initialized = true
                 }
                 initializeSignal.complete(Unit)
@@ -126,9 +127,18 @@ class ChannelSession(
         arg: RpcValue = RpcValue.Undefined,
         handler: (RpcValue) -> Unit,
     ): Int {
+        closedReason?.let { throw Failure.Closed(it) }
         val id = lastRequestId.incrementAndGet()
-        synchronized(lock) { listeners[id] = handler }
-        send(ChannelWire.encodeRequest(ChannelWire.RequestType.EventListen, id, channelName, event, arg))
+        synchronized(lock) {
+            closedReason?.let { throw Failure.Closed(it) }
+            listeners[id] = handler
+        }
+        try {
+            send(ChannelWire.encodeRequest(ChannelWire.RequestType.EventListen, id, channelName, event, arg))
+        } catch (e: Throwable) {
+            synchronized(lock) { listeners.remove(id) }
+            throw e
+        }
         return id
     }
 

@@ -208,10 +208,10 @@ class DirectTransport(
     private var endpoint: EndpointDescriptor? = null
     @Volatile private var ws: Ws? = null
     private var plane: ChannelV4Plane = newPlane()
+    @Volatile private var handshakePlane: ChannelV4Plane? = null
     @Volatile private var closedByUs = false
 
     private var ioJobs: List<Job> = emptyList()
-    private val parseBuffer = Channel<ByteArray>(config.parseBufferCapacity)
     private val sendBuffer = Channel<ByteArray>(config.sendQueueCapacity)
 
     private val recovering = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -395,45 +395,57 @@ class DirectTransport(
             this.endpoint = endpoint.copy(workspacePath = ws0.path)
         }
 
-        // ---- Channel plane BEFORE the socket opens (race fix 2026-10-03, relay
-        // parity): the direct server sends {Initialize} immediately on accept — the
-        // plane the reader feeds must already be the one establish() uses.
-        // Recover() re-subscribes from the plane's records — carry them across the
-        // rotation (same regression class as the relay, S9/S12/S13).
+        // ---- Private handshake plane BEFORE the socket opens (F-VC57-C parity with
+        // RelayTransport): the direct server sends {Initialize} immediately on accept —
+        // route inbound frames to handshakePlane during helloAndInitialize while keeping
+        // the public `plane` closed so UI calls can't fire mid-handshake.
+        runCatching { plane.channel.close("reconnecting") }
         val freshPlane = newPlane()
         synchronized(plane.subscriptions) { freshPlane.subscriptions.putAll(plane.subscriptions) }
-        plane = freshPlane
-        plane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes) }
+        freshPlane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes) }
+        handshakePlane = freshPlane
 
         // ---- WS connect (binary frames; cookie header — never a logged URL query)
         val socket = wsFactory.create()
-        socket.connect(wsUrl, config.connectTimeoutMs, mapOf("Cookie" to cookieHeader(token)))
-        ws = socket
-        startIoLoops(socket)
+        try {
+            socket.connect(wsUrl, config.connectTimeoutMs, mapOf("Cookie" to cookieHeader(token)))
+            ws = socket
+            startIoLoops(socket)
 
-        // ---- TLS fingerprint (TOFU option) — captured from the live socket
-        maybeVerifyTofu(socket)
-        val hello = plane.helloAndInitialize(endpoint.id, endpoint.appVersion)
-        _capabilities.value = CapabilitySnapshot(
-            connectionId = hello.connectionId,
-            serverTimeMs = hello.serverTime,
-            host = hello.capabilities,
-            desktopAppVersion = info.version ?: endpoint.desktopAppVersion,
-            endpointKind = EndpointKind.DIRECT_SERVER,
-            clientMode = hello.clientMode,
-            deliveryProfile = hello.deliveryProfile,
-        )
-        if (machine.state == ConnectionStateMachine.ConnectionState.AUTHENTICATING ||
-            machine.state == ConnectionStateMachine.ConnectionState.CONNECTING ||
-            machine.state == ConnectionStateMachine.ConnectionState.RECONNECTING
-        ) {
-            // The RECONNECTING arm (F2): a user retry from FAILED re-enters here and
-            // completes the handshake at hello — the DIRECT auth already passed at the
-            // server-info token gate. Without it the machine strands in RECONNECTING.
-            machine.on(ConnectionStateMachine.ConnectionEvent.HELLO_RECEIVED) // → CONNECTED
+            // ---- TLS fingerprint (TOFU option) — captured from the live socket
+            maybeVerifyTofu(socket)
+            val hello = freshPlane.helloAndInitialize(endpoint.id, endpoint.appVersion)
+            plane = freshPlane
+            handshakePlane = null
+            _capabilities.value = CapabilitySnapshot(
+                connectionId = hello.connectionId,
+                serverTimeMs = hello.serverTime,
+                host = hello.capabilities,
+                desktopAppVersion = info.version ?: endpoint.desktopAppVersion,
+                endpointKind = EndpointKind.DIRECT_SERVER,
+                clientMode = hello.clientMode,
+                deliveryProfile = hello.deliveryProfile,
+            )
+            if (machine.state == ConnectionStateMachine.ConnectionState.AUTHENTICATING ||
+                machine.state == ConnectionStateMachine.ConnectionState.CONNECTING ||
+                machine.state == ConnectionStateMachine.ConnectionState.RECONNECTING
+            ) {
+                // The RECONNECTING arm (F2): a user retry from FAILED re-enters here and
+                // completes the handshake at hello — the DIRECT auth already passed at the
+                // server-info token gate. Without it the machine strands in RECONNECTING.
+                machine.on(ConnectionStateMachine.ConnectionEvent.HELLO_RECEIVED) // → CONNECTED
+            }
+            publishState()
+            reconnect.reset()
+        } catch (e: Throwable) {
+            runCatching { freshPlane.channel.close("establish failed") }
+            if (handshakePlane === freshPlane) handshakePlane = null
+            if (ws === socket) {
+                runCatching { socket.close(1000, "establish failed") }
+                ws = null
+            }
+            throw e
         }
-        publishState()
-        reconnect.reset()
     }
 
     private suspend fun maybeVerifyTofu(socket: Ws) {
@@ -457,12 +469,14 @@ class DirectTransport(
     // ------------------------------------------------------------------ io loops
 
     private fun startIoLoops(socket: Ws) {
+        val connParseBuffer = Channel<ByteArray>(config.parseBufferCapacity)
         val old = ioJobs
         ioJobs = listOf(
             scope.launch { senderLoop(socket) },
             scope.launch {
                 try {
-                    for (bytes in parseBuffer) {
+                    for (bytes in connParseBuffer) {
+                        if (ws !== socket) break
                         try {
                             handleWireBytes(bytes)
                         } catch (e: CancellationException) {
@@ -479,7 +493,8 @@ class DirectTransport(
             scope.launch {
                 try {
                     socket.incomingBinary.collect { bytes ->
-                        if (!parseBuffer.trySend(bytes).isSuccess) {
+                        if (ws !== socket) return@collect
+                        if (!connParseBuffer.trySend(bytes).isSuccess) {
                             _appErrors.emit(ErrorMapping.protocolFault("parse buffer overflow → resync (INV-5)"))
                             onConnectionLost("parse buffer overflow")
                         }
@@ -488,6 +503,8 @@ class DirectTransport(
                     // closing
                 } catch (e: Exception) {
                     onConnectionLost("reader error: ${e.javaClass.simpleName}")
+                } finally {
+                    connParseBuffer.close()
                 }
             },
             scope.launch {
@@ -525,7 +542,7 @@ class DirectTransport(
                 SocketFrame.ProtocolMessageType.Regular -> {
                     if (payload.isNotEmpty()) {
                         try {
-                            plane.channel.onFrame(payload)
+                            (handshakePlane ?: plane).channel.onFrame(payload)
                         } catch (e: com.zcode.android.core.protocol.bytes.ProtocolException) {
                             // INV-8: geometry sound, payload not a decodable Channel frame —
                             // count + surface, never crash.
@@ -582,11 +599,15 @@ class DirectTransport(
                 machine.state == ConnectionStateMachine.ConnectionState.FAILED ||
                 machine.state == ConnectionStateMachine.ConnectionState.CLOSED
             ) {
+                ws?.let { runCatching { it.close(1000, "recovery quiesced") } }
+                ws = null
                 bound().warn("direct.recovery.quiesced", "machine=${machine.state} — user action required")
                 return
             }
             val delayMs = reconnect.nextDelayMs()
             if (delayMs == null) {
+                ws?.let { runCatching { it.close(1000, "budget exhausted") } }
+                ws = null
                 safeMachine(ConnectionStateMachine.ConnectionEvent.RECONNECT_BUDGET_EXHAUSTED)
                 _appErrors.emit(ErrorMapping.degradedBudget("reconnect budget exhausted"))
                 return
@@ -649,6 +670,7 @@ class DirectTransport(
             return
         }
         bound().warn("direct.lost", reason)
+        runCatching { handshakePlane?.channel?.close(reason) }
         plane.channel.close(reason)
         while (sendBuffer.tryReceive().isSuccess) { /* drain unsent (higher layers own retries) */ }
         var transitioned = false

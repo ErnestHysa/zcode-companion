@@ -334,6 +334,11 @@ fun main() {
             "# Android Native Memory\n- Relay V2 + Desktop 3.18.1 parity verified."
         mock.script.codingPlanUsageSnapshot = codingPlanUsageRigSeed()
     }
+    System.getenv("MOCK_STALE_BRIDGE_INVALIDATION")?.let { raw ->
+        mock.script.pendingBridgeInvalidationId = raw.takeIf { it.isNotBlank() && it != "1" } ?: "stale-prev-bridge-vc57"
+        mock.script.pendingBridgeInvalidationReason =
+            System.getenv("MOCK_STALE_BRIDGE_REASON")?.takeIf { it.isNotBlank() } ?: "terminal-owner-ended"
+    }
     if (System.getenv("MOCK_APPROVAL") != null) {
         mock.setPendingApproval("Bash", nonceId("mock-approval-1", genNonce))
     }
