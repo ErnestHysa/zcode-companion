@@ -954,6 +954,16 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
     val failedCopy = stringResource(R.string.checkpoint_failed)
     val restoredFmt = stringResource(R.string.checkpoint_restored, 0)
 
+    // F-VC59-C: probe support ONCE — Desktop 3.18.1 has no checkpoint channel
+    // (`Method not found`), and the card rendered a Create button that could only
+    // ever fail there. Unsupported → the card renders NOTHING (the LazyColumn item
+    // collapses to zero height).
+    var supported by remember(port) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(port) {
+        supported = runCatching { port.checkpointsSupported() }.getOrDefault(true)
+    }
+    if (supported == false) return
+
     var checkpoints by remember { mutableStateOf<List<com.zcode.android.domain.model.CheckpointMeta>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var restoringFor by remember { mutableStateOf<com.zcode.android.domain.model.CheckpointMeta?>(null) }

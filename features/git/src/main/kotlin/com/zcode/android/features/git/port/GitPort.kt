@@ -52,6 +52,13 @@ interface GitPort {
      */
     suspend fun listCheckpoints(): List<com.zcode.android.domain.model.CheckpointMeta> = emptyList()
 
+    /**
+     * F-VC59-C: whether the host exposes the checkpoint channel AT ALL. Desktop 3.18.1
+     * answers `Method not found: listCheckpoints` — the card hides instead of showing
+     * a dead Create affordance. Default true (hosts known to support it).
+     */
+    suspend fun checkpointsSupported(): Boolean = true
+
     /** `diffCheckpoints` between two session-known checkpoint ids; null = unavailable. */
     suspend fun diffCheckpoints(fromCheckpointId: String, toCheckpointId: String): com.zcode.android.domain.model.CheckpointDiff? = null
 

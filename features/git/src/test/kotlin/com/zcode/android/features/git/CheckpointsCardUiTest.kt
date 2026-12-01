@@ -150,4 +150,28 @@ class CheckpointsCardUiTest {
         rule.onNodeWithText("src/version.ts", substring = true, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("scratch/probe.txt", substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
+
+    /**
+     * F-VC59-C (vc59 field round): Desktop 3.18.1 has NO checkpoint channel —
+     * `git-checkpoint.listCheckpoints` answers `Method not found`, yet the card
+     * rendered a Create button that could only ever fail there. Pinned: a port
+     * reporting `checkpointsSupported() = false` renders NO card at all.
+     */
+    @Test
+    fun `F-VC59-C - the checkpoints card hides on hosts without the checkpoint channel`() {
+        val unsupported = object : GitPort {
+            override suspend fun checkpointsSupported(): Boolean = false
+            override suspend fun listCheckpoints(): List<CheckpointMeta> =
+                throw IllegalStateException("Method not found: listCheckpoints")
+            override suspend fun summary(): GitSummary? = null
+            override suspend fun changes(sourceId: String) = emptyList<GitChangeEntry>()
+            override suspend fun diff(path: String, staged: Boolean?): GitFileDiff? = null
+            override suspend fun commits(skip: Int, maxCount: Int): GitPort.CommitsPage? = null
+            override fun workspacePath(): String? = "/ws"
+        }
+        rule.setContent { ZCodeTheme { GitScreen(port = unsupported) } }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("git_checkpoints").assertCountEquals(0)
+        rule.onAllNodesWithTag("checkpoint_create").assertCountEquals(0)
+    }
 }

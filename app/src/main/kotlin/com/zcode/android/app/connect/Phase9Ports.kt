@@ -212,6 +212,22 @@ class DefaultGitPort(
         }
     }
 
+    /**
+     * F-VC59-C: Desktop 3.18.1 has NO checkpoint channel (`Method not found:
+     * listCheckpoints`) — the Git card hides instead of showing a dead Create button.
+     */
+    override suspend fun checkpointsSupported(): Boolean {
+        val wp = workspacePath() ?: return false
+        return try {
+            checkpoints().listCheckpoints(wp)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            !e.message.orEmpty().contains("Method not found")
+        }
+    }
+
     override suspend fun diffCheckpoints(fromCheckpointId: String, toCheckpointId: String): com.zcode.android.domain.model.CheckpointDiff? {
         val wp = workspacePath() ?: return null
         return try {
