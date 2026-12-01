@@ -401,7 +401,9 @@ class DirectTransport(
         // the public `plane` closed so UI calls can't fire mid-handshake.
         runCatching { plane.channel.close("reconnecting") }
         val freshPlane = newPlane()
-        synchronized(plane.subscriptions) { freshPlane.subscriptions.putAll(plane.subscriptions) }
+        // F-VC58-C: carry subscription records + per-topic resolved workspace targets
+        // so recovery re-subscribes sessions into THEIR OWN workspaces.
+        freshPlane.copySubscriptionsFrom(plane)
         freshPlane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes) }
         handshakePlane = freshPlane
 
@@ -621,9 +623,48 @@ class DirectTransport(
                 var replaced = false
                 val subs = synchronized(plane.subscriptions) { plane.subscriptions.toList() }
                 for ((topic, rec) in subs) {
-                    val session = topic.removePrefix(com.zcode.android.core.protocol.v4.V4Topics.CONVERSATION_PREFIX)
-                    val ack = subscribeSession(session, visibility = null)
-                    if (ack.mode == "snapshot" || ack.logEpoch != rec.logEpoch) replaced = true
+                    // F-VC58-C: re-subscribe EVERY topic family with its OWN resolved workspace
+                    // + scoped listen, and isolate per-topic TASK refusals.
+                    val savedWs = plane.topicWorkspace(topic)
+                    val ack = try {
+                        when {
+                            topic.startsWith(com.zcode.android.core.protocol.v4.V4Topics.WORKSPACE_CONFIG_PREFIX) -> {
+                                val wsPath = savedWs?.first
+                                    ?: topic.removePrefix(com.zcode.android.core.protocol.v4.V4Topics.WORKSPACE_CONFIG_PREFIX)
+                                plane.ensureConversationListen(wsPath, savedWs?.second)
+                                plane.subscribeWorkspaceConfig(wsPath, savedWs?.second)
+                            }
+                            topic.startsWith(com.zcode.android.core.protocol.v4.V4Topics.SESSIONS_INDEX_PREFIX) -> {
+                                val wsPath = savedWs?.first
+                                    ?: topic.removePrefix(com.zcode.android.core.protocol.v4.V4Topics.SESSIONS_INDEX_PREFIX)
+                                plane.subscribeSessionsIndex(wsPath, savedWs?.second)
+                            }
+                            else -> {
+                                val session = topic.removePrefix(com.zcode.android.core.protocol.v4.V4Topics.CONVERSATION_PREFIX)
+                                val ws = savedWs ?: plane.subscriptionWorkspace(session)
+                                plane.ensureConversationListen(ws?.first, ws?.second)
+                                subscribeSession(
+                                    session,
+                                    visibility = null,
+                                    workspacePath = ws?.first,
+                                    workspaceIdentity = ws?.second,
+                                )
+                            }
+                        }
+                    } catch (e: TransportFailure) {
+                        if (e.error.category == ErrorCategory.TASK) {
+                            synchronized(plane.subscriptions) { plane.subscriptions.remove(topic) }
+                            bound().warn(
+                                "direct.recovery.topicSkipped",
+                                "topic=${topic.take(48)}: ${e.error.developerDiagnostic.take(100)}",
+                            )
+                            null
+                        } else {
+                            throw e
+                        }
+                    }
+                    val resolved = ack ?: continue
+                    if (resolved.mode == "snapshot" || resolved.logEpoch != rec.logEpoch) replaced = true
                 }
                 if (machine.state == ConnectionStateMachine.ConnectionState.RECOVERING) {
                     machine.on(
@@ -810,6 +851,14 @@ class DirectTransport(
     override suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): RowsRangeResult =
         plane.rowsRange(sessionId, beforeRowId, limit)
 
+    override suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): RowsRangeResult = plane.rowsRange(sessionId, beforeRowId, limit, workspacePath, workspaceIdentity)
+
     override suspend fun rowsRange(params: RowsRangeParams): RowsRangeResult =
         rowsRange(params.sessionId, params.beforeRowId, params.limit)
 
@@ -847,6 +896,13 @@ class DirectTransport(
 
     override suspend fun backgroundBashOutput(sessionId: String, workId: String): JsonObject =
         plane.backgroundBashOutput(sessionId, workId)
+
+    override suspend fun backgroundBashOutput(
+        sessionId: String,
+        workId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.backgroundBashOutput(sessionId, workId, workspacePath, workspaceIdentity)
 
     override suspend fun codingPlanUsageSnapshot(range: String, timeZone: String?): JsonObject =
         plane.codingPlanUsageSnapshot(range, timeZone)
@@ -921,8 +977,22 @@ class DirectTransport(
     override suspend fun attachmentCommit(uploadId: String, sessionId: String): JsonObject =
         plane.attachmentCommit(uploadId, sessionId)
 
+    override suspend fun attachmentCommit(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.attachmentCommit(uploadId, sessionId, workspacePath, workspaceIdentity)
+
     override suspend fun attachmentAbort(uploadId: String, sessionId: String): JsonObject =
         plane.attachmentAbort(uploadId, sessionId)
+
+    override suspend fun attachmentAbort(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.attachmentAbort(uploadId, sessionId, workspacePath, workspaceIdentity)
 
     override suspend fun attachmentRead(
         sessionId: String,
@@ -1096,8 +1166,19 @@ class DirectTransport(
     override suspend fun modelSelectionView(): JsonObject = plane.modelSelectionView()
     override suspend fun taskSnapshotToolCallsSlice(taskId: String, toolCallIds: List<String>): JsonObject? =
         plane.taskSnapshotToolCallsSlice(taskId, toolCallIds)
+    override suspend fun taskSnapshotToolCallsSlice(
+        taskId: String,
+        toolCallIds: List<String>,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = plane.taskSnapshotToolCallsSlice(taskId, toolCallIds, workspacePath, workspaceIdentity)
     override suspend fun getTaskTokenUsage(sessionId: String): JsonObject? =
         plane.getTaskTokenUsage(sessionId)
+    override suspend fun getTaskTokenUsage(
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = plane.getTaskTokenUsage(sessionId, workspacePath, workspaceIdentity)
 
     // ------------------------------------------------------------------ direct surface
 

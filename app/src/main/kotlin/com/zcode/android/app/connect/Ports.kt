@@ -674,36 +674,73 @@ class DefaultConversationPort(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("port.$tag", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.$tag", formatHubException(e))
             null
         }
 
-    override suspend fun fetchWorkflowRuns(taskId: String): List<com.zcode.android.domain.model.WorkflowRunSummary>? =
-        facadeRead("workflowRuns") { com.zcode.android.domain.model.WorkflowRunSummary.decodeList(it.workflowRuns(taskId)) }
+    override suspend fun fetchWorkflowRuns(taskId: String): List<com.zcode.android.domain.model.WorkflowRunSummary>? {
+        val target = hub.workspaceTargetForTask(taskId)
+        return facadeRead("workflowRuns") {
+            com.zcode.android.domain.model.WorkflowRunSummary.decodeList(
+                it.workflowRuns(taskId, workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
     /** G51 (vc52 Phase 11): the declared workflow-run delta plane (hub → manager). */
     override fun observeWorkflowRunPlane(taskId: String): kotlinx.coroutines.flow.Flow<com.zcode.android.domain.model.WorkflowRunPlane> =
         hub.sessionWorkflowRunPlane(taskId)
 
-    override suspend fun fetchWorkflowRunEvents(taskId: String, runId: String, afterSequence: Long?): com.zcode.android.domain.model.WorkflowRunEventsPage? =
-        facadeRead("workflowRunEvents") { com.zcode.android.domain.model.WorkflowRunEventsPage.decode(it.workflowRunEvents(taskId, runId, afterSequence, limit = 200)) }
+    override suspend fun fetchWorkflowRunEvents(taskId: String, runId: String, afterSequence: Long?): com.zcode.android.domain.model.WorkflowRunEventsPage? {
+        val target = hub.workspaceTargetForTask(taskId)
+        return facadeRead("workflowRunEvents") {
+            com.zcode.android.domain.model.WorkflowRunEventsPage.decode(
+                it.workflowRunEvents(taskId, runId, afterSequence, limit = 200, workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
     // Phase 5B: plans (A3.12) + trajectory/session search (A3.13).
-    override suspend fun fetchPlans(taskId: String): List<com.zcode.android.domain.model.ConversationPlan>? =
-        facadeRead("plans") { com.zcode.android.domain.model.ConversationPlan.decodeAll(it.plans(taskId)) }
+    override suspend fun fetchPlans(taskId: String): List<com.zcode.android.domain.model.ConversationPlan>? {
+        val target = hub.workspaceTargetForTask(taskId)
+        return facadeRead("plans") {
+            com.zcode.android.domain.model.ConversationPlan.decodeAll(
+                it.plans(taskId, workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
-    override suspend fun fetchTrajectory(taskId: String): com.zcode.android.domain.model.TrajectoryResult? =
-        facadeRead("trajectory") { com.zcode.android.domain.model.TrajectoryResult.decode(it.modelTrajectory(taskId)) }
+    override suspend fun fetchTrajectory(taskId: String): com.zcode.android.domain.model.TrajectoryResult? {
+        val target = hub.workspaceTargetForTask(taskId)
+        return facadeRead("trajectory") {
+            com.zcode.android.domain.model.TrajectoryResult.decode(
+                it.modelTrajectory(taskId, workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
-    override suspend fun fetchSessionMessages(taskId: String, limit: Int): List<JsonObject> =
-        facadeRead("sessionMessages") { it.sessionMessages(taskId, limit = limit) } ?: emptyList()
+    override suspend fun fetchSessionMessages(taskId: String, limit: Int): List<JsonObject> {
+        val target = hub.workspaceTargetForTask(taskId)
+        return facadeRead("sessionMessages") {
+            it.sessionMessages(taskId, limit = limit, workspacePath = target?.first, workspaceIdentity = target?.second)
+        } ?: emptyList()
+    }
 
     // A3.11: the rewind preview rides the row's CAS currencies (the editUserQuery pattern).
     override suspend fun fetchRewindPreview(taskId: String, rowId: Long, entityId: String): com.zcode.android.domain.model.RewindPreview? {
         val coordinator = hub.commandCoordinatorOrNull() ?: return null
         val (revision, epoch) = rowCurrencies(taskId) ?: return null
+        val target = hub.workspaceTargetForTask(taskId)
         return facadeRead("rewindPreview") {
-            com.zcode.android.domain.model.RewindPreview.decode(it.fileRewindPreview(taskId, rowId, entityId, baseRevision = revision ?: 0, baseLogEpoch = epoch ?: return@facadeRead null))
+            com.zcode.android.domain.model.RewindPreview.decode(
+                it.fileRewindPreview(
+                    taskId, rowId, entityId,
+                    baseRevision = revision ?: 0,
+                    baseLogEpoch = epoch ?: return@facadeRead null,
+                    workspacePath = target?.first,
+                    workspaceIdentity = target?.second,
+                ),
+            )
         }
     }
 
@@ -791,10 +828,11 @@ class DefaultConversationPort(
 
     override suspend fun fetchToolCallOutput(taskId: String, toolCallId: String): String? =
         try {
-            hub.phase9().toolCallOutput(taskId, toolCallId)
+            val target = hub.workspaceTargetForTask(taskId)
+            hub.phase9().toolCallOutput(taskId, toolCallId, target?.first, target?.second)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            hub.log.warn("port.toolOutput", "task=${taskId.take(12)} ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.toolOutput", "task=${taskId.take(12)} ${formatHubException(e)}")
             null
         }
 
@@ -813,10 +851,11 @@ class DefaultConversationPort(
 
     override suspend fun fetchBackgroundWorkOutput(taskId: String, workId: String): Any? =
         try {
-            hub.phase9().backgroundBashOutput(taskId, workId)
+            val target = hub.workspaceTargetForTask(taskId)
+            hub.phase9().backgroundBashOutput(taskId, workId, target?.first, target?.second)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            hub.log.warn("port.backgroundOutput", "task=${taskId.take(12)} ${e.javaClass.simpleName}")
+            hub.log.warn("port.backgroundOutput", "task=${taskId.take(12)} ${formatHubException(e)}")
             null
         }
 
@@ -826,11 +865,12 @@ class DefaultConversationPort(
             // (an 8× budget; the previewSource verdict gates the strategy and the shipped
             // host answers "chunked" for a mobile client). A refused leg degrades to the
             // §23.2 first-chunk thumbnail path (INV-11).
+            val target = hub.workspaceTargetForTask(taskId)
             val tools = hub.phase9()
-            if (tools.attachmentPreviewSourceKind(taskId, ref) == "chunked") {
-                tools.attachmentPreviewQuality(taskId, ref)
+            if (tools.attachmentPreviewSourceKind(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second) == "chunked") {
+                tools.attachmentPreviewQuality(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second)
             } else {
-                tools.attachmentPreview(taskId, ref)
+                tools.attachmentPreview(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second)
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -845,19 +885,19 @@ class DefaultConversationPort(
      */
     /** Phase 4C (C7): the @-mention file search over the file channel. */
     override suspend fun searchWorkspaceFiles(taskId: String, query: String, refresh: Boolean): List<String> {
-        val target = hub.activeWorkspaceTarget() ?: return emptyList()
+        val target = hub.workspaceTargetForTask(taskId) ?: return emptyList()
         return try {
             hub.viewerTools().searchWorkspaceFiles(target.first, target.second, query, refresh = refresh)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("port.fileSearch", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.fileSearch", formatHubException(e))
             emptyList()
         }
     }
 
     override suspend fun fetchSlashExtras(taskId: String): ConversationPort.SlashExtras {
-        val target = hub.activeWorkspaceTarget()
+        val target = hub.workspaceTargetForTask(taskId)
         val workspacePath = target?.first
         val workspaceIdentity = target?.second
         val tools = hub.viewerTools()
@@ -870,8 +910,8 @@ class DefaultConversationPort(
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         val agents = runCatching { tools.subagents(workspacePath, workspaceIdentity, provider) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-        skills.exceptionOrNull()?.let { hub.log.warn("port.slashSkills", "${it.javaClass.simpleName}: ${it.message?.take(120)}") }
-        agents.exceptionOrNull()?.let { hub.log.warn("port.slashAgents", "${it.javaClass.simpleName}: ${it.message?.take(120)}") }
+        skills.exceptionOrNull()?.let { hub.log.warn("port.slashSkills", formatHubException(it)) }
+        agents.exceptionOrNull()?.let { hub.log.warn("port.slashAgents", formatHubException(it)) }
         return ConversationPort.SlashExtras(
             userCommands = commands,
             skills = skills.getOrNull()?.skills?.map { ConversationPort.SlashSkillView(it.name, it.description, it.scope) },
@@ -971,10 +1011,13 @@ class DefaultConversationPort(
             if (hub.coordinatorOrNull() == null) {
                 return ConversationPort.LoadOlderResult(0, hasMore = false, error = null, epochRejected = false)
             }
+            val target = hub.workspaceTargetForTask(taskId)
             val page = hub.gateway().rowsRange(
                 sessionId = taskId,
                 beforeRowId = beforeRowId,
                 limit = ConversationCacheBounds.PAGE_DEFAULT_ROWS,
+                workspacePath = target?.first,
+                workspaceIdentity = target?.second,
             )
             val result = conversationRepo.apply(
                 ConversationStoreOp.PageFetched(
@@ -1012,7 +1055,7 @@ class DefaultConversationPort(
             if (e is kotlinx.coroutines.CancellationException) throw e
             val error = (e as? com.zcode.android.core.transport.TransportFailure)?.error
                 ?: com.zcode.android.core.transport.ErrorMapping.timeout("rowsRange", 10_000)
-            hub.log.warn("port.pageFault", "session=$taskId ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.pageFault", "session=$taskId ${formatHubException(e)}")
             ConversationPort.LoadOlderResult(0, hasMore = true, error = error, epochRejected = false)
         }
     }
@@ -1038,7 +1081,7 @@ class DefaultConversationPort(
     ): ConversationPort.TurnChangesResult {
         val currency = casCurrency(taskId)
             ?: return ConversationPort.TurnChangesResult(null, "conversation state not ready — open the task and retry")
-        val (workspacePath, workspaceIdentity) = hub.activeWorkspaceTarget() ?: (null to null)
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForTask(taskId) ?: (null to null)
         return try {
             val changes = hub.phase9().turnFileChanges(
                 sessionId = taskId,
@@ -1052,7 +1095,7 @@ class DefaultConversationPort(
             ConversationPort.TurnChangesResult(changes, null)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            hub.log.warn("port.fileChanges", "session=$taskId ${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.fileChanges", "session=$taskId ${formatHubException(e)}")
             ConversationPort.TurnChangesResult(null, e.message ?: "file changes unavailable")
         }
     }
@@ -1086,10 +1129,11 @@ class DefaultConversationPort(
 
     /** Phase 4C (A3.4): the effort switch — expectedRevision from the projection (echo-reconciled). */
     override suspend fun setThoughtLevel(taskId: String, thought: String): ConversationPort.SendOutcome {
-        val target = hub.activeWorkspaceTarget() ?: return ConversationPort.SendOutcome.FAILED
+        val target = hub.workspaceTargetForTask(taskId) ?: return ConversationPort.SendOutcome.FAILED
         return try {
             val revision = hub.sessionProjectionState(taskId).first().revision
             hub.viewerTools().setThoughtLevel(target.first, target.second, taskId, thought, revision)
+            hub.coordinatorOrNull()?.applyLocalConfigOverlay(taskId, "", "", thought)
             ConversationPort.SendOutcome.ACCEPTED
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -1101,7 +1145,7 @@ class DefaultConversationPort(
             hub.log.warn("port.setThoughtLevel", "stale revision: ${e.error.developerDiagnostic.take(120)}")
             ConversationPort.SendOutcome.STALE
         } catch (e: Exception) {
-            hub.log.warn("port.setThoughtLevel", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("port.setThoughtLevel", formatHubException(e))
             ConversationPort.SendOutcome.FAILED
         }
     }
@@ -1194,7 +1238,7 @@ class DefaultConversationPort(
             return ConversationPort.UploadResult.BlockedOffline
         }
         val tools = hub.phase9()
-        val (workspacePath, workspaceIdentity) = hub.activeWorkspaceTarget() ?: (null to null)
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForTask(taskId) ?: (null to null)
         upsertAttachment(
             taskId,
             ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "uploading", 0f, null, bytes),
@@ -1225,14 +1269,14 @@ class DefaultConversationPort(
                             ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "uploading", index.toFloat() / totalChunks, null),
                         )
                     }
-                    val ref = tools.attachmentCommit(uploadId, taskId)
+                    val ref = tools.attachmentCommit(uploadId, taskId, workspacePath, workspaceIdentity)
                     upsertAttachment(taskId, ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "ready", 1f, ref))
                     persistStagedRefs(taskId)
                     ConversationPort.UploadResult.Committed(ref, bytes.size.toLong())
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
-            runCatching { tools.attachmentAbort(uploadId, taskId) }
+            runCatching { tools.attachmentAbort(uploadId, taskId, workspacePath, workspaceIdentity) }
             throw e
         } catch (e: com.zcode.android.data.session.Phase9Tools.AttachmentRejectedException) {
             upsertAttachment(taskId, ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "failed", 0f, null))
@@ -1242,8 +1286,8 @@ class DefaultConversationPort(
                 upsertAttachment(taskId, ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "failed", 0f, null))
                 return ConversationPort.UploadResult.BlockedOffline
             }
-            hub.log.warn("port.upload", "task=$taskId ${e.javaClass.simpleName}: ${e.message?.take(120)}")
-            runCatching { tools.attachmentAbort(uploadId, taskId) }
+            hub.log.warn("port.upload", "task=$taskId ${formatHubException(e)}")
+            runCatching { tools.attachmentAbort(uploadId, taskId, workspacePath, workspaceIdentity) }
             upsertAttachment(taskId, ConversationPort.ComposerAttachment(uploadId, fileName, mime, bytes.size.toLong(), "failed", 0f, null, bytes))
             ConversationPort.UploadResult.Failed(e.message)
         }
@@ -1270,7 +1314,8 @@ class DefaultConversationPort(
         val entry = composerAttachments.value.entries.firstOrNull { e -> e.value.any { it.uploadId == uploadId } }
         val att = entry?.value?.firstOrNull { it.uploadId == uploadId }
         if (entry != null && att != null && att.state == "uploading") {
-            runCatching { hub.phase9().attachmentAbort(uploadId, entry.key) }
+            val target = hub.workspaceTargetForTask(entry.key)
+            runCatching { hub.phase9().attachmentAbort(uploadId, entry.key, target?.first, target?.second) }
         }
         if (entry != null) {
             composerAttachments.value = composerAttachments.value +
@@ -1292,7 +1337,7 @@ class DefaultConversationPort(
         targetEntityId: String?,
         attachmentIndex: Int?,
     ): ConversationPort.AttachmentFetchResult {
-        val (workspacePath, workspaceIdentity) = hub.activeWorkspaceTarget() ?: (null to null)
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForTask(taskId) ?: (null to null)
         val safeRef = ref.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val out = java.io.File(attachmentCacheDir, "$taskId-$safeRef.bin")
         return try {

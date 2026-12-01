@@ -1,6 +1,7 @@
 package com.zcode.android.core.transport
 
 import com.zcode.android.core.common.error.AppError
+import com.zcode.android.core.common.error.ErrorCategory
 import com.zcode.android.core.common.log.ZLog
 import com.zcode.android.core.protocol.bytes.ProtocolException
 import com.zcode.android.core.protocol.bytes.RpcSerialization.RpcValue
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -645,7 +647,10 @@ class RelayTransport(
             // Settings) can NEVER steal seq=1 before `bridge.open` finishes and trigger
             // `remote.rpcFrame.physicalGap` / `conflictingDuplicate` on Desktop 3.18.1.
             val freshPlane = newPlane()
-            synchronized(plane.subscriptions) { freshPlane.subscriptions.putAll(plane.subscriptions) }
+            // F-VC58-C: carry subscription records + per-topic resolved workspace targets
+            // so recovery re-subscribes sessions into THEIR OWN workspaces (not the new
+            // bridge's default).
+            freshPlane.copySubscriptionsFrom(plane)
             val attemptBridgeId = bridgeSessionId
             freshPlane.channel.onOutbound = { bytes -> enqueueChannelFrame(bytes, attemptBridgeId) }
             attemptPlane = freshPlane
@@ -917,53 +922,98 @@ class RelayTransport(
                 // method — re-subscribing them as conversation sessions sent
                 // sessionId="workspace-config/…" and the desktop refused (sessionNotFound).
                 var replaced = false
-                for ((topic, rec) in plane.subscriptions.toList()) {
-                    // G43-P13 (vc52 Phase 11): the index/config families RESYNC FIRST —
-                    // the desktop serves resyncSessionsIndexV4/resyncWorkspaceConfigV4 and
-                    // a bridge replay that kept the subscription owned preserves it
-                    // (no re-ownership churn); an unowned record falls back to the
-                    // re-subscribe (the live-proven path below).
-                    var ack: SubscribeAck? = null
-                    var resynced = false
-                    if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX) || topic.startsWith(V4Topics.SESSIONS_INDEX_PREFIX)) {
-                        val key = topic.removePrefix(
-                            if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX)) V4Topics.WORKSPACE_CONFIG_PREFIX
-                            else V4Topics.SESSIONS_INDEX_PREFIX,
-                        )
-                        try {
-                            ack = if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX)) {
-                                plane.resyncWorkspaceConfig(key, forceSnapshot = false)
-                            } else {
-                                plane.resyncSessionsIndex(key, forceSnapshot = false)
+                val subs = synchronized(plane.subscriptions) { plane.subscriptions.toList() }
+                // F-VC58-C: recover all owned topics concurrently (cuts 8-workspace reconnect
+                // from ~13s sequential RTTs to ~1-2s), attach the per-workspace scoped listen
+                // on the fresh ChannelSession, and isolate per-topic TASK rejections (e.g. a
+                // deleted session or an idle workspace whose runtime isn't running) so ONE
+                // stale topic never aborts recovery of the entire connection.
+                val outcomes = kotlinx.coroutines.coroutineScope {
+                    subs.map { (topic, rec) ->
+                        async {
+                            // G43-P13 (vc52 Phase 11): the index/config families RESYNC FIRST —
+                            // the desktop serves resyncSessionsIndexV4/resyncWorkspaceConfigV4 and
+                            // a bridge replay that kept the subscription owned preserves it
+                            // (no re-ownership churn); an unowned record falls back to the
+                            // re-subscribe (the live-proven path below).
+                            var ack: SubscribeAck? = null
+                            var resynced = false
+                            if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX) || topic.startsWith(V4Topics.SESSIONS_INDEX_PREFIX)) {
+                                val key = topic.removePrefix(
+                                    if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX)) V4Topics.WORKSPACE_CONFIG_PREFIX
+                                    else V4Topics.SESSIONS_INDEX_PREFIX,
+                                )
+                                try {
+                                    ack = if (topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX)) {
+                                        plane.resyncWorkspaceConfig(key, forceSnapshot = false)
+                                    } else {
+                                        plane.resyncSessionsIndex(key, forceSnapshot = false)
+                                    }
+                                    resynced = ack != null
+                                } catch (e: TransportFailure) {
+                                    if (e.error.category != ErrorCategory.TASK) throw e
+                                    bound().debug("relay.recovery.resyncFallback", "topic=${topic.take(48)}: ${e.error.developerDiagnostic.take(80)}")
+                                }
                             }
-                            resynced = ack != null
-                        } catch (e: TransportFailure) {
-                            bound().warn("relay.recovery.resyncFallback", "topic=${topic.take(48)}: ${e.error.developerDiagnostic.take(80)}")
-                        }
-                    }
-                    if (!resynced) {
-                        ack = when {
-                            topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX) -> plane.subscribeWorkspaceConfig(
-                                workspacePath = topic.removePrefix(V4Topics.WORKSPACE_CONFIG_PREFIX),
-                                workspaceIdentity = null,
-                            )
-                            // G13: the index re-subscribes with ITS method (the old code sent
-                            // the whole topic as a sessionId — sessionNotFound guaranteed).
-                            topic.startsWith(V4Topics.SESSIONS_INDEX_PREFIX) -> plane.subscribeSessionsIndex(
-                                workspacePath = topic.removePrefix(V4Topics.SESSIONS_INDEX_PREFIX),
-                                workspaceIdentity = null,
-                            )
-                            else -> {
-                                val session = topic.removePrefix(V4Topics.CONVERSATION_PREFIX)
-                                subscribeSession(session, visibility = null)
+                            if (!resynced) {
+                                val savedWs = plane.topicWorkspace(topic)
+                                ack = try {
+                                    when {
+                                        topic.startsWith(V4Topics.WORKSPACE_CONFIG_PREFIX) -> {
+                                            val wsPath = savedWs?.first
+                                                ?: topic.removePrefix(V4Topics.WORKSPACE_CONFIG_PREFIX)
+                                            plane.ensureConversationListen(wsPath, savedWs?.second)
+                                            plane.subscribeWorkspaceConfig(
+                                                workspacePath = wsPath,
+                                                workspaceIdentity = savedWs?.second,
+                                            )
+                                        }
+                                        // G13: the index re-subscribes with ITS method (the old code sent
+                                        // the whole topic as a sessionId — sessionNotFound guaranteed).
+                                        topic.startsWith(V4Topics.SESSIONS_INDEX_PREFIX) -> {
+                                            val wsPath = savedWs?.first
+                                                ?: topic.removePrefix(V4Topics.SESSIONS_INDEX_PREFIX)
+                                            plane.subscribeSessionsIndex(
+                                                workspacePath = wsPath,
+                                                workspaceIdentity = savedWs?.second,
+                                            )
+                                        }
+                                        else -> {
+                                            val session = topic.removePrefix(V4Topics.CONVERSATION_PREFIX)
+                                            val ws = savedWs ?: plane.subscriptionWorkspace(session)
+                                            plane.ensureConversationListen(ws?.first, ws?.second)
+                                            subscribeSession(
+                                                session,
+                                                visibility = null,
+                                                workspacePath = ws?.first,
+                                                workspaceIdentity = ws?.second,
+                                            )
+                                        }
+                                    }
+                                } catch (e: TransportFailure) {
+                                    // Per-topic server refusal (idle workspace runtime not running /
+                                    // deleted or moved session): drop stale record and keep recovering
+                                    // the connection instead of failing the entire reconnect loop.
+                                    if (e.error.category == ErrorCategory.TASK) {
+                                        synchronized(plane.subscriptions) { plane.subscriptions.remove(topic) }
+                                        bound().warn(
+                                            "relay.recovery.topicSkipped",
+                                            "topic=${topic.take(48)}: ${e.error.developerDiagnostic.take(100)}",
+                                        )
+                                        null
+                                    } else {
+                                        throw e
+                                    }
+                                }
                             }
+                            val resolved = ack ?: return@async false
+                            // mode=snapshot (or a different epoch) means the projection must be
+                            // atomically replaced (§15.5) — flagged for the recovery outcome.
+                            resolved.mode == "snapshot" || resolved.logEpoch != rec.logEpoch
                         }
-                    }
-                    val resolved = ack ?: continue
-                    // mode=snapshot (or a different epoch) means the projection must be
-                    // atomically replaced (§15.5) — flagged for the recovery outcome.
-                    if (resolved.mode == "snapshot" || resolved.logEpoch != rec.logEpoch) replaced = true
+                    }.map { it.await() }
                 }
+                replaced = outcomes.any { it }
                 if (machine.state == ConnectionStateMachine.ConnectionState.RECOVERING) {
                     machine.on(
                         if (replaced) ConnectionStateMachine.ConnectionEvent.RESYNC_SNAPSHOT_REPLACED
@@ -1630,6 +1680,14 @@ class RelayTransport(
     override suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): RowsRangeResult =
         plane.rowsRange(sessionId, beforeRowId, limit)
 
+    override suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): RowsRangeResult = plane.rowsRange(sessionId, beforeRowId, limit, workspacePath, workspaceIdentity)
+
     override suspend fun rowsRange(params: RowsRangeParams): RowsRangeResult =
         rowsRange(params.sessionId, params.beforeRowId, params.limit)
 
@@ -1667,6 +1725,13 @@ class RelayTransport(
 
     override suspend fun backgroundBashOutput(sessionId: String, workId: String): JsonObject =
         plane.backgroundBashOutput(sessionId, workId)
+
+    override suspend fun backgroundBashOutput(
+        sessionId: String,
+        workId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.backgroundBashOutput(sessionId, workId, workspacePath, workspaceIdentity)
 
     override suspend fun codingPlanUsageSnapshot(range: String, timeZone: String?): JsonObject =
         plane.codingPlanUsageSnapshot(range, timeZone)
@@ -1739,8 +1804,22 @@ class RelayTransport(
     override suspend fun attachmentCommit(uploadId: String, sessionId: String): JsonObject =
         plane.attachmentCommit(uploadId, sessionId)
 
+    override suspend fun attachmentCommit(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.attachmentCommit(uploadId, sessionId, workspacePath, workspaceIdentity)
+
     override suspend fun attachmentAbort(uploadId: String, sessionId: String): JsonObject =
         plane.attachmentAbort(uploadId, sessionId)
+
+    override suspend fun attachmentAbort(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = plane.attachmentAbort(uploadId, sessionId, workspacePath, workspaceIdentity)
 
     override suspend fun attachmentRead(
         sessionId: String,
@@ -1914,8 +1993,19 @@ class RelayTransport(
     override suspend fun modelSelectionView(): JsonObject = plane.modelSelectionView()
     override suspend fun taskSnapshotToolCallsSlice(taskId: String, toolCallIds: List<String>): JsonObject? =
         plane.taskSnapshotToolCallsSlice(taskId, toolCallIds)
+    override suspend fun taskSnapshotToolCallsSlice(
+        taskId: String,
+        toolCallIds: List<String>,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = plane.taskSnapshotToolCallsSlice(taskId, toolCallIds, workspacePath, workspaceIdentity)
     override suspend fun getTaskTokenUsage(sessionId: String): JsonObject? =
         plane.getTaskTokenUsage(sessionId)
+    override suspend fun getTaskTokenUsage(
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = plane.getTaskTokenUsage(sessionId, workspacePath, workspaceIdentity)
 
 
     // ------------------------------------------------------------------ control plane

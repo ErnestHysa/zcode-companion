@@ -44,9 +44,19 @@ class AgentFacadeClient(private val transport: AppTransport) {
     }
 
     private fun base(sessionId: String?, workspacePath: String?, workspaceIdentity: String?): JsonObject = buildJsonObject {
-        val target = transport.activeWorkspaceTarget
-        put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-        (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+        val explicitPath = workspacePath?.takeIf { it.isNotBlank() }
+        val fromSub = if (explicitPath == null) sessionId?.let { transport.subscriptionWorkspace(it) } else null
+        val subPath = fromSub?.first?.takeIf { it.isNotBlank() }
+        val (wp, wi) = when {
+            explicitPath != null -> explicitPath to workspaceIdentity?.trim()?.takeIf { it.isNotEmpty() }
+            subPath != null -> subPath to (workspaceIdentity ?: fromSub.second)?.trim()?.takeIf { it.isNotEmpty() }
+            else -> {
+                val target = transport.activeWorkspaceTarget
+                (target?.first ?: "") to (workspaceIdentity ?: target?.second)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+        }
+        put("workspacePath", JsonPrimitive(wp))
+        wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
         sessionId?.let { put("sessionId", JsonPrimitive(it)) }
     }
 
@@ -183,8 +193,13 @@ class AgentFacadeClient(private val transport: AppTransport) {
      * G60 (vc52 Phase 12): the per-task token usage — the `getTaskTokenUsage`
      * V4 read decoded typed; null = the host refused/unavailable.
      */
-    suspend fun taskTokenUsage(taskId: String): com.zcode.android.domain.model.TaskTokenUsage? =
-        transport.getTaskTokenUsage(taskId)?.let { com.zcode.android.domain.model.TaskTokenUsage.decode(it) }
+    suspend fun taskTokenUsage(
+        taskId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): com.zcode.android.domain.model.TaskTokenUsage? =
+        transport.getTaskTokenUsage(taskId, workspacePath, workspaceIdentity)
+            ?.let { com.zcode.android.domain.model.TaskTokenUsage.decode(it) }
 
     /** `readSessionMessages {sessionId, afterMessageId?, limit}` → messages[] (the host unwraps `.messages`). */
     suspend fun sessionMessages(sessionId: String, afterMessageId: String? = null, limit: Int = 200, workspacePath: String? = null, workspaceIdentity: String? = null): List<JsonObject> =

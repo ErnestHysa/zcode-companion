@@ -37,9 +37,14 @@ class Phase9Tools(private val transport: AppTransport) {
      * G15 (vc51): the background-bash output read — the typed union or null when
      * the wire shape matches neither member (the viewer renders the honest fault).
      */
-    suspend fun backgroundBashOutput(sessionId: String, workId: String): Any? = try {
+    suspend fun backgroundBashOutput(
+        sessionId: String,
+        workId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): Any? = try {
         com.zcode.android.domain.model.BackgroundBashOutput.decodeResult(
-            transport.backgroundBashOutput(sessionId, workId),
+            transport.backgroundBashOutput(sessionId, workId, workspacePath, workspaceIdentity),
         )
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -141,11 +146,23 @@ class Phase9Tools(private val transport: AppTransport) {
         return V4Attachment.ChunkResult.decode(raw)
     }
 
-    suspend fun attachmentCommit(uploadId: String, sessionId: String): String =
-        V4Attachment.CommitResult.decode(transport.attachmentCommit(uploadId, sessionId)).ref
+    suspend fun attachmentCommit(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): String =
+        V4Attachment.CommitResult.decode(
+            transport.attachmentCommit(uploadId, sessionId, workspacePath, workspaceIdentity),
+        ).ref
 
-    suspend fun attachmentAbort(uploadId: String, sessionId: String) {
-        transport.attachmentAbort(uploadId, sessionId)
+    suspend fun attachmentAbort(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ) {
+        transport.attachmentAbort(uploadId, sessionId, workspacePath, workspaceIdentity)
     }
 
     /**
@@ -461,9 +478,16 @@ class Phase9Tools(private val transport: AppTransport) {
      * Lazy full tool output (C7): the desktop's slice when it has a body, null otherwise
      * (3.14.5 ships a null stub — the caller falls back to the row's retained payload).
      */
-    suspend fun toolCallOutput(taskId: String, toolCallId: String): String? {
+    suspend fun toolCallOutput(
+        taskId: String,
+        toolCallId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): String? {
         // A refused/unscripted slice degrades the FEATURE (§13.3), never surfaces.
-        val o = runCatching { transport.taskSnapshotToolCallsSlice(taskId, listOf(toolCallId)) }.getOrNull() ?: return null
+        val o = runCatching {
+            transport.taskSnapshotToolCallsSlice(taskId, listOf(toolCallId), workspacePath, workspaceIdentity)
+        }.getOrNull() ?: return null
         val calls = (o["toolCalls"] as? JsonArray) ?: return null
         val call = calls
             .mapNotNull { it as? JsonObject }

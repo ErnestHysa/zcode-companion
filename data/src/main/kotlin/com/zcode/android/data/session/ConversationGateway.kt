@@ -176,6 +176,18 @@ interface ConversationGateway : CommandSender {
     suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): GatewayPage
 
     /**
+     * F-VC58-C: workspace-scoped `conversationRowsRangeV4` so multi-workspace sessions
+     * send their own `(workspacePath, workspaceIdentity)` instead of the bridge default.
+     */
+    suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): GatewayPage = rowsRange(sessionId, beforeRowId, limit)
+
+    /**
      * Phase 2 (§11.2, GAP-12): subscribe the workspace-level config catalog topic
      * (same RPC, explicit topic — the desktop adapter's subscribeWorkspaceConfigV4
      * shape). Best-effort by the caller: a refusal leaves the catalog absent.
@@ -549,8 +561,17 @@ class RelayConversationGateway(
         return GatewayAck(ack.subscriptionId, ack.mode, ack.logEpoch)
     }
 
-    override suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): GatewayPage {
-        val r = transport.rowsRange(sessionId, beforeRowId, limit)
+    override suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): GatewayPage =
+        rowsRange(sessionId, beforeRowId, limit, workspacePath = null, workspaceIdentity = null)
+
+    override suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): GatewayPage {
+        val r = transport.rowsRange(sessionId, beforeRowId, limit, workspacePath, workspaceIdentity)
         val rows = decodePageRows(r.rows.map { rawOf(it) }, sessionId)
         traceLog?.info(
             "gateway.rowsRange",

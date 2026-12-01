@@ -1479,8 +1479,34 @@ class ConnectionHub(
     fun checkpoints(): com.zcode.android.data.session.GitCheckpointClient =
         checkpointClients.getOrPut(activeTransport()) { com.zcode.android.data.session.GitCheckpointClient(activeTransport()) }
 
-    /** F-VC56-A: workspace of the most recently opened conversation (null → bridge default). */
+    /** F-VC56-A: workspace of the most recently opened conversation or selected filter (null → bridge default). */
     @Volatile private var focusedWorkspaceTarget: Pair<String?, String?>? = null
+
+    /**
+     * F-VC58-C: sync the user's selected workspace (from Tasks workspace switcher or
+     * WorkspaceManagerSheet) into `focusedWorkspaceTarget` so Files/Git/Terminal/Settings
+     * viewers target the workspace the user is actually looking at.
+     */
+    fun focusWorkspace(workspaceKey: String?) {
+        if (workspaceKey.isNullOrBlank()) return
+        val ws = _workspaces.value.firstOrNull { it.key == workspaceKey }
+        val path = ws?.path?.takeIf { it.isNotBlank() } ?: workspaceKey
+        val identity = workspaceKey.takeIf { it != path }
+        focusedWorkspaceTarget = path to identity
+    }
+
+    /** Resolve an explicit [workspaceKey] to `(workspacePath, workspaceIdentity)`, falling back to active focus. */
+    fun workspaceTargetForKey(workspaceKey: String?): Pair<String, String?>? {
+        if (!workspaceKey.isNullOrBlank()) {
+            val ws = _workspaces.value.firstOrNull { it.key == workspaceKey }
+            val path = ws?.path?.takeIf { it.isNotBlank() } ?: workspaceKey
+            val identity = workspaceKey.takeIf { it != path }
+            return path to identity
+        }
+        val active = activeWorkspaceTarget() ?: return null
+        val path = active.first?.takeIf { it.isNotBlank() } ?: return null
+        return path to active.second
+    }
 
     /** The connected workspace target for git/files (§7.11); null when disconnected. */
     fun activeWorkspaceTarget(): Pair<String?, String?>? =
@@ -1808,7 +1834,12 @@ class ConnectionHub(
                 log.info("hub.sessionsIndexSubscribe", "workspace=${workspaceKey.take(24)}")
             }.onFailure { e ->
                 sessionsIndexSubscribedKeys.remove(workspaceKey)
-                log.warn("hub.sessionsIndexSubscribe", "refused: ${e.message?.take(80)} (live row activity stays absent)")
+                val msg = e.message.orEmpty()
+                if (msg.contains("runtime is not running", ignoreCase = true)) {
+                    log.debug("hub.sessionsIndexSubscribe", "idle workspace=${workspaceKey.take(24)} (runtime not running)")
+                } else {
+                    log.warn("hub.sessionsIndexSubscribe", "refused: ${formatHubException(e)} (live row activity stays absent)")
+                }
             }
         }
     }

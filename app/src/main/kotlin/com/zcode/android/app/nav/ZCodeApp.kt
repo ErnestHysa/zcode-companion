@@ -1129,10 +1129,11 @@ private fun ConversationRoute(
         toolOutputProvider = { row ->
             state.task?.taskId?.let { container.conversationPort.fetchToolCallOutput(it, row.toolCallId) }
         },
-        // Phase 3C (I2.2): the status strip rides the git summary channel for this workspace.
+        // Phase 3C (I2.2): the status strip rides the git summary channel for this task's workspace.
         sessionStatusProvider = label@{
-            val target = container.hub.activeWorkspaceTarget() ?: return@label null
-            target.first?.let { ws -> runCatching { container.hub.phase9().gitSummary(ws) }.getOrNull() }
+            val tid = state.task?.taskId
+            val target = if (tid != null) container.hub.workspaceTargetForTask(tid) else container.hub.activeWorkspaceTarget()
+            target?.first?.let { ws -> runCatching { container.hub.phase9().gitSummary(ws) }.getOrNull() }
         },
         // Phase 3D (A3.1): in-conversation attachment previews off the read channel.
         loadAttachment = { att ->
@@ -1247,7 +1248,8 @@ private fun ConversationRoute(
         // reference catalog ($name), plugins = the enabled plugins (the desktop's
         // markdown link), agents = the subagents catalog (@name).
         mentionCategoriesProvider = { category, query ->
-            val target = container.hub.activeWorkspaceTarget()
+            val tid = state.task?.taskId
+            val target = if (tid != null) container.hub.workspaceTargetForTask(tid) else container.hub.activeWorkspaceTarget()
             val q = query.trim()
             fun matches(label: String, id: String): Boolean =
                 q.isBlank() || label.contains(q, ignoreCase = true) || id.contains(q, ignoreCase = true)
@@ -1257,7 +1259,7 @@ private fun ConversationRoute(
                     .take(8)
                     .map { com.zcode.android.features.conversation.ui.MentionOption(it.title.ifBlank { it.taskId }, it.taskId, "#${it.taskId}") }
                 "skills" -> target?.let { (wp, wi) ->
-                    container.hub.viewerTools().skillCatalog(wp, wi).skills
+                    container.hub.viewerTools().skillCatalog(wp, wi, tid).skills
                         .filter { matches(it.name, it.id) }
                         .take(8)
                         .map { com.zcode.android.features.conversation.ui.MentionOption(it.name, it.description, "\$${it.name}") }
@@ -1293,7 +1295,9 @@ private fun ConversationRoute(
         // G60 (vc52 Phase 12): the per-task token usage read for the context sheet.
         configOptions = configOptionsState,
         taskUsageProvider = {
-            runCatching { container.hub.agentFacade().taskTokenUsage(state.task?.taskId.orEmpty()) }.getOrNull()
+            val tid = state.task?.taskId.orEmpty()
+            val target = if (tid.isNotBlank()) container.hub.workspaceTargetForTask(tid) else null
+            runCatching { container.hub.agentFacade().taskTokenUsage(tid, target?.first, target?.second) }.getOrNull()
         },
         // G36 (vc51): the presentation mode gates the timeline's tool detail.
         officeMode = prefs.interfaceMode == com.zcode.android.domain.model.AppPreferences.InterfaceMode.OFFICE,

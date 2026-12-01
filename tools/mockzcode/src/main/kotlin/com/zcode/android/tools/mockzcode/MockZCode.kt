@@ -278,6 +278,16 @@ class MockZCode(
         val savedProjects: MutableList<JsonObject> = java.util.Collections.synchronizedList(ArrayList())
         /** Recorded `file.createScratchWorkspace` names (test observability). */
         val scratchWorkspacesCreated: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+        /**
+         * F-VC58-C: Desktop 3.18.1 strict session-lineage workspace map (`sessionId → workspacePath`).
+         * When non-empty (or populated for a `sessionId`), any session-scoped v4 RPC whose
+         * `workspacePath` does not match the session's true workspace is rejected with
+         * `Failed to resume persisted session <id>: project.session-lineage-invalid (fault.subscribe.resumeFailed)`.
+         */
+        val sessionWorkspaceByTaskId: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+        /** Recorded `(method, sessionId, workspacePath)` triples observed on session-scoped v4 RPCs. */
+        val observedSessionWorkspaceCalls: MutableList<Triple<String, String, String>> =
+            java.util.Collections.synchronizedList(ArrayList())
 
         /**
          * FIELD (2026-10-26, vc46 S918B, relay-4): the real relay answered an
@@ -1784,6 +1794,28 @@ class MockZCode(
     private val settledClientFrameBySeq = HashMap<Long, String>()
 
     private fun isStrictBridgeEnabled(): Boolean = script.strictBridgeLifecycle || script.strictDesktop3181
+
+    /**
+     * F-VC58-C: enforce Desktop 3.18.1's `Et(readSessionDirectories)` lineage check when
+     * [Script.sessionWorkspaceByTaskId] maps the session to an expected workspacePath.
+     * Returns true when valid (or unmapped); responds with the exact Desktop 3.18.1 error
+     * and returns false on mismatch.
+     */
+    private fun verifySessionLineage(id: Int, method: String, params: JsonObject?): Boolean {
+        val obj = params ?: return true
+        val sid = obj.strOrNull("sessionId") ?: obj.strOrNull("taskId") ?: return true
+        val wp = obj.strOrNull("workspacePath") ?: ""
+        script.observedSessionWorkspaceCalls.add(Triple(method, sid, wp))
+        val expected = script.sessionWorkspaceByTaskId[sid] ?: return true
+        if (wp != expected) {
+            respondError(
+                id,
+                "Failed to resume persisted session $sid: project.session-lineage-invalid (fault.subscribe.resumeFailed)",
+            )
+            return false
+        }
+        return true
+    }
 
     /** Emit Desktop 3.18.1's sticky `pendingBridgeInvalidation` TWICE (bD paired + onSendReady). */
     private fun emitPendingBridgeInvalidationIfArmed(ws: okhttp3.WebSocket) {
@@ -3625,6 +3657,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     return
                 }
                 val params = argAsObject(arg)
+                if (!verifySessionLineage(id, "setThoughtLevel", params)) return
                 val level = params?.strOrNull("thoughtLevel")
                 if (level == null) {
                     respondError(id, "fault.mock.unscripted:setThoughtLevel")
@@ -3720,6 +3753,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     return
                 }
                 val sessionId = params.str("sessionId")
+                if (!verifySessionLineage(id, "subscribeConversationV4", params)) return
                 // RIG-5: this conversation owns the command effects from here on (the
                 // D4.1 artifact pushed every patch to the hardcoded workspace session).
                 activeSessionId = sessionId
@@ -3767,6 +3801,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 // no forceSnapshot → RESUME (replay logged delta frames after base.seq);
                 // anything else → SNAPSHOT (ack + fresh snapshot frame).
                 val params = argAsObject(arg) ?: return respondError(id, "fault.resync.params")
+                if (!verifySessionLineage(id, "resyncConversationV4", params)) return
                 val sessionId = params.str("sessionId")
                 // RIG-5: a resync is the same ownership signal a subscribe is.
                 activeSessionId = sessionId
@@ -3796,6 +3831,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     return respondError(id, "fault.rowsRange.rig")
                 }
                 val params = argAsObject(arg) ?: return respondError(id, "fault.rowsRange.params")
+                if (!verifySessionLineage(id, "conversationRowsRangeV4", params)) return
                 val sessionId = params.str("sessionId")
                 val limit = params.strOrNull("limit")?.toIntOrNull() ?: 10
                 val beforeRowId = params.strOrNull("beforeRowId")?.toLongOrNull()
@@ -4067,6 +4103,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(ackObj))
             }
             "conversationFileChangesV4" -> {
+                if (!verifySessionLineage(id, "conversationFileChangesV4", argAsObject(arg))) return
                 val result = synchronized(script.conversationFileChanges) { script.conversationFileChanges.removeFirstOrNull() }
                 if (result == null) {
                     respondError(id, "fault.fileChanges.none")
@@ -4075,9 +4112,12 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 }
             }
             // ---- Phase 5A (A3.3): workflow runs — Br/Rl shapes over the mock's run state ----
-            "conversationWorkflowRunsV4" -> respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(buildJsonObject {
-                put("runs", JsonArray(ArrayList(script.workflowRuns)))
-            }))
+            "conversationWorkflowRunsV4" -> {
+                if (!verifySessionLineage(id, "conversationWorkflowRunsV4", argAsObject(arg))) return
+                respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Obj(buildJsonObject {
+                    put("runs", JsonArray(ArrayList(script.workflowRuns)))
+                }))
+            }
             "conversationWorkflowRunEventsV4" -> {
                 val a = argAsObject(arg)
                 val runId = a?.strOrNull("runId")
@@ -4102,7 +4142,10 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
             // ---- Phase 5B (A3.11): the rewind preview (nt shape: canApply + safe/unsafe/ignored) ----
             "conversationFileRewindPreviewV4" -> scriptableObject(id, script.rewindPreview, "conversationFileRewindPreviewV4")
             // ---- Phase 5B (A3.12): the plans projection ----
-            "conversationPlansV4" -> scriptableObject(id, script.plansState, "conversationPlansV4")
+            "conversationPlansV4" -> {
+                if (!verifySessionLineage(id, "conversationPlansV4", argAsObject(arg))) return
+                scriptableObject(id, script.plansState, "conversationPlansV4")
+            }
             // ---- Phase 5B (A3.13): the trajectory + session reads ----
             "readSessionMessages" -> respond(id, ChannelWire.ResponseType.PromiseSuccess, RpcValue.Arr(
                 (script.sessionMessages ?: JsonArray(emptyList())).map { RpcValue.Obj(it as JsonObject) },
@@ -4143,7 +4186,10 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                     }))
                 }
             }
-                            "getTaskTokenUsage" -> scriptableObject(id, script.taskTokenUsage, "getTaskTokenUsage")
+                            "getTaskTokenUsage" -> {
+                                if (!verifySessionLineage(id, "getTaskTokenUsage", argAsObject(arg))) return
+                                scriptableObject(id, script.taskTokenUsage, "getTaskTokenUsage")
+                            }
                 // Pass-34 (Part AK): the C7 lazy tool-output slice — SERVED bodies for
                 // seeded ids (the desktop's `{toolCalls:[{toolCallId, output}]}` shape);
                 // an unscripted id answers the honest fault so the app's fallback face
@@ -4258,6 +4304,7 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 // G15: {sessionId, workId} → the scripted snapshot or the typed
                 // unavailable union member (background-bash-output.ts).
                 val params = argAsObject(arg)
+                if (!verifySessionLineage(id, "backgroundBashOutputV4", params)) return
                 val workId = params?.strOrNull("workId")
                 val scripted = workId?.let { script.backgroundBashOutputs[it] }
                 if (scripted != null) {

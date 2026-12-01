@@ -109,14 +109,14 @@ class DefaultAutomationsPort(
     }
 
     override suspend fun create(workspaceKey: String, write: AutomationsPort.AutomationWrite): Boolean {
-        val (workspacePath, workspaceIdentity) = workspaceTarget() ?: return false
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForKey(workspaceKey) ?: return false
         return try {
             hub.viewerTools().createAutomation(workspacePath, workspaceIdentity, writeRequest(write))
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("automationsport.create", "${e.javaClass.simpleName}: ${e.message?.take(140)}")
+            hub.log.warn("automationsport.create", formatHubException(e))
             false
         }
     }
@@ -167,14 +167,14 @@ class DefaultAutomationsPort(
 
     /** automation-types.ts: the create limit surfaces as `AUTOMATION_CREATE_LIMIT_REACHED` in the error text. */
     override suspend fun createTyped(workspaceKey: String, write: AutomationsPort.AutomationWrite): AutomationsPort.CreateOutcome {
-        val (workspacePath, workspaceIdentity) = workspaceTarget() ?: return AutomationsPort.CreateOutcome.FAILED
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForKey(workspaceKey) ?: return AutomationsPort.CreateOutcome.FAILED
         return try {
             hub.viewerTools().createAutomation(workspacePath, workspaceIdentity, writeRequest(write))
             AutomationsPort.CreateOutcome.OK
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("automationsport.create", "${e.javaClass.simpleName}: ${e.message?.take(140)}")
+            hub.log.warn("automationsport.create", formatHubException(e))
             if (e.message?.contains(AUTOMATION_CREATE_LIMIT_ERROR_CODE) == true) AutomationsPort.CreateOutcome.LIMIT_REACHED
             else AutomationsPort.CreateOutcome.FAILED
         }
@@ -253,15 +253,28 @@ class DefaultAutomationsPort(
         null
     }
 
-    override suspend fun savedWorkflows(): com.zcode.android.domain.model.SavedWorkflowList? =
-        hubRead("list") { com.zcode.android.domain.model.SavedWorkflowList.decode(it.listSavedWorkflows()) }
+    override suspend fun savedWorkflows(): com.zcode.android.domain.model.SavedWorkflowList? {
+        val target = workspaceTarget()
+        return hubRead("list") {
+            com.zcode.android.domain.model.SavedWorkflowList.decode(
+                it.listSavedWorkflows(workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
-    override suspend fun savedWorkflowRuns(name: String?, limit: Int): List<com.zcode.android.domain.model.SavedWorkflowRun>? =
-        hubRead("runs") { com.zcode.android.domain.model.SavedWorkflowRun.decodeList(it.listSavedWorkflowRuns(name, limit)) }
+    override suspend fun savedWorkflowRuns(name: String?, limit: Int): List<com.zcode.android.domain.model.SavedWorkflowRun>? {
+        val target = workspaceTarget()
+        return hubRead("runs") {
+            com.zcode.android.domain.model.SavedWorkflowRun.decodeList(
+                it.listSavedWorkflowRuns(name, limit, workspacePath = target?.first, workspaceIdentity = target?.second),
+            )
+        }
+    }
 
-    override suspend fun savedWorkflow(name: String, scope: String?): com.zcode.android.domain.model.SavedWorkflow? =
-        hubRead("get") { facade ->
-            val obj = facade.getSavedWorkflow(name, scope)
+    override suspend fun savedWorkflow(name: String, scope: String?): com.zcode.android.domain.model.SavedWorkflow? {
+        val target = workspaceTarget()
+        return hubRead("get") { facade ->
+            val obj = facade.getSavedWorkflow(name, scope, workspacePath = target?.first, workspaceIdentity = target?.second)
             val ok = (obj["ok"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
             if (!ok) null else com.zcode.android.domain.model.SavedWorkflow.decode(
                 // FJ ok-arm carries name/path/scope + meta{description, whenToUse, args}; flatten meta for the row decoder.
@@ -271,6 +284,7 @@ class DefaultAutomationsPort(
                 },
             )
         }
+    }
 
     override suspend fun pauseOffPeak(offPeakTaskId: String): Boolean = offPeak("pause") { hub.taskService().offPeakPause(offPeakTaskId) }
 

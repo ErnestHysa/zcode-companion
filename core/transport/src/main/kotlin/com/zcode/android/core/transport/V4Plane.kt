@@ -101,6 +101,13 @@ interface V4Plane {
     ): SubscribeAck
 
     suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): RowsRangeResult
+    suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): RowsRangeResult = rowsRange(sessionId, beforeRowId, limit)
     suspend fun rowsRange(params: RowsRangeParams): RowsRangeResult
 
     suspend fun resyncSession(
@@ -159,6 +166,12 @@ interface V4Plane {
      * domain-side ([com.zcode.android.domain.model.BackgroundBashOutput]).
      */
     suspend fun backgroundBashOutput(sessionId: String, workId: String): JsonObject
+    suspend fun backgroundBashOutput(
+        sessionId: String,
+        workId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = backgroundBashOutput(sessionId, workId)
 
     suspend fun sendConversationCommand(
         envelope: CommandEnvelope,
@@ -220,7 +233,19 @@ interface V4Plane {
     ): JsonObject
 
     suspend fun attachmentCommit(uploadId: String, sessionId: String): JsonObject
+    suspend fun attachmentCommit(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = attachmentCommit(uploadId, sessionId)
     suspend fun attachmentAbort(uploadId: String, sessionId: String): JsonObject
+    suspend fun attachmentAbort(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject = attachmentAbort(uploadId, sessionId)
 
     suspend fun attachmentRead(
         sessionId: String,
@@ -535,9 +560,20 @@ interface V4Plane {
     // `return null` stub — a null result is DISTINCT here (the caller falls back to the
     // row's retained payload), so this returns JsonObject?, never throws on null.
     suspend fun taskSnapshotToolCallsSlice(taskId: String, toolCallIds: List<String>): JsonObject?
+    suspend fun taskSnapshotToolCallsSlice(
+        taskId: String,
+        toolCallIds: List<String>,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = taskSnapshotToolCallsSlice(taskId, toolCallIds)
 
     /** G60 (vc52 Phase 12): the per-task token usage (v4/conversation/usage). Null = refused/unavailable. */
     suspend fun getTaskTokenUsage(sessionId: String): JsonObject?
+    suspend fun getTaskTokenUsage(
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject? = getTaskTokenUsage(sessionId)
 }
 
 /** Transport + v4 plane — what the data/app layers consume (INV-2/INV-6). */
@@ -600,13 +636,76 @@ internal class ChannelV4Plane(
     /** Conversation-topic listen scopes already registered on the CURRENT channel. */
     private val listenedScopes = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** Workspace targets seen at subscribe time (session → §7.11 identity key / path). */
+    /** Workspace targets seen at subscribe time (session → resolved path/identity). */
     private val subscriptionWorkspaces = HashMap<String, Pair<String?, String?>>()
+
+    /** Workspace targets seen at subscribe time keyed by full topic (conversation / workspace-config / sessions-index). */
+    private val topicWorkspaces = HashMap<String, Pair<String?, String?>>()
+
+    fun topicWorkspace(topic: String): Pair<String?, String?>? =
+        synchronized(topicWorkspaces) { topicWorkspaces[topic] }
+
+    /**
+     * F-VC58-C: preserve subscription records AND their resolved `(workspacePath, workspaceIdentity)`
+     * pairs when rotating `ChannelV4Plane` on reconnect so recovery never re-subscribes
+     * non-default workspace conversations against the initial bridge workspace.
+     */
+    fun copySubscriptionsFrom(other: ChannelV4Plane) {
+        val subs = synchronized(other.subscriptions) { other.subscriptions.toMap() }
+        val sessionWs = synchronized(other.subscriptionWorkspaces) { other.subscriptionWorkspaces.toMap() }
+        val topicWs = synchronized(other.topicWorkspaces) { other.topicWorkspaces.toMap() }
+        synchronized(subscriptions) { subscriptions.putAll(subs) }
+        synchronized(subscriptionWorkspaces) { subscriptionWorkspaces.putAll(sessionWs) }
+        synchronized(topicWorkspaces) { topicWorkspaces.putAll(topicWs) }
+    }
 
     fun resetForNewConnection() {
         synchronized(subscriptions) { subscriptions.clear() }
         listenedScopes.clear()
         synchronized(subscriptionWorkspaces) { subscriptionWorkspaces.clear() }
+        synchronized(topicWorkspaces) { topicWorkspaces.clear() }
+    }
+
+    /**
+     * F-VC58-C: resolve `(workspacePath, workspaceIdentity)` for a session-scoped RPC:
+     * explicit caller target → recorded subscription workspace for [sessionId] → bridge target.
+     * Never mixes an explicit/session `workspacePath` with a foreign bridge `workspaceIdentity`.
+     */
+    private fun resolveSessionWorkspace(
+        sessionId: String?,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): Pair<String?, String?> {
+        val explicitPath = workspacePath?.takeIf { it.isNotBlank() }
+        if (explicitPath != null) {
+            val cleanId = workspaceIdentity?.trim()?.takeIf { it.isNotEmpty() }
+            return explicitPath to cleanId
+        }
+        val fromSub = sessionId?.let { synchronized(subscriptionWorkspaces) { subscriptionWorkspaces[it] } }
+        val subPath = fromSub?.first?.takeIf { it.isNotBlank() }
+        if (subPath != null) {
+            val cleanId = (workspaceIdentity ?: fromSub.second)?.trim()?.takeIf { it.isNotEmpty() }
+            return subPath to cleanId
+        }
+        val target = host.workspaceTarget()
+        val wp = target?.first?.takeIf { it.isNotBlank() }
+        val wi = (workspaceIdentity ?: target?.second)?.trim()?.takeIf { it.isNotEmpty() }
+        return wp to wi
+    }
+
+    private fun resolveWorkspace(
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): Pair<String?, String?> {
+        val explicitPath = workspacePath?.takeIf { it.isNotBlank() }
+        if (explicitPath != null) {
+            val cleanId = workspaceIdentity?.trim()?.takeIf { it.isNotEmpty() }
+            return explicitPath to cleanId
+        }
+        val target = host.workspaceTarget()
+        val wp = target?.first?.takeIf { it.isNotBlank() }
+        val wi = (workspaceIdentity ?: target?.second)?.trim()?.takeIf { it.isNotEmpty() }
+        return wp to wi
     }
 
     fun handleTopicWireFrame(obj: JsonObject) {
@@ -740,7 +839,14 @@ internal class ChannelV4Plane(
                 throw StaleRevisionFailure(ErrorMapping.taskRejected(e.detail))
             }
             // Server-side fault (fault.* namespace) — task-class rejection, user-retry.
-            bound().warn("v4.call", "$name channel error: ${e.detail.take(100)}")
+            // Passive sessions-index subscribes use runtimePolicy="existing-only"; idle
+            // workspaces legitimately answer "ZCode Agent runtime is not running." — keep
+            // those at DEBUG so diagnostics aren't flooded with benign warnings.
+            if (name == "subscribeSessionsIndexV4" && e.detail.contains("runtime is not running", ignoreCase = true)) {
+                bound().debug("v4.call", "$name idle workspace: ${e.detail.take(100)}")
+            } else {
+                bound().warn("v4.call", "$name channel error: ${e.detail.take(100)}")
+            }
             throw TransportFailure(ErrorMapping.taskRejected(e.detail))
         } catch (e: ChannelSession.Failure.Closed) {
             // F-P7-B (pass-0 Phase 2): a CLOSED channel is a TRANSPORT-class loss,
@@ -825,10 +931,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): SubscribeAck {
-        val target = host.workspaceTarget()
+        val (resolvedPath, resolvedIdentity) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(resolvedPath ?: ""))
+            resolvedIdentity?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             visibility?.let { put("visibility", JsonPrimitive(it)) }
         }
@@ -838,21 +944,31 @@ internal class ChannelV4Plane(
         val ackObj = obj["ack"] as? JsonObject
             ?: throw TransportFailure(ErrorMapping.protocolFault("subscribe ack missing"))
         val ack = SubscribeAck.decode(ackObj)
+        val topic = V4Topics.conversation(sessionId)
         synchronized(subscriptions) {
-            subscriptions[V4Topics.conversation(sessionId)] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
+            subscriptions[topic] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
         }
         synchronized(subscriptionWorkspaces) {
-            subscriptionWorkspaces[sessionId] = workspacePath to (workspaceIdentity ?: target?.second)
+            subscriptionWorkspaces[sessionId] = resolvedPath to resolvedIdentity
+        }
+        synchronized(topicWorkspaces) {
+            topicWorkspaces[topic] = resolvedPath to resolvedIdentity
         }
         return ack
     }
 
-    suspend fun rowsRange(sessionId: String, beforeRowId: Long?, limit: Int): RowsRangeResult {
-        val target = host.workspaceTarget()
-        bound().debug("v4.call", "rowsRange session=$sessionId before=$beforeRowId limit=$limit")
+    suspend fun rowsRange(
+        sessionId: String,
+        beforeRowId: Long?,
+        limit: Int,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): RowsRangeResult {
+        val (resolvedPath, resolvedIdentity) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
+        bound().debug("v4.call", "rowsRange session=$sessionId ws=${resolvedPath?.take(48)} before=$beforeRowId limit=$limit")
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(target?.first ?: ""))
-            target?.second?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(resolvedPath ?: ""))
+            resolvedIdentity?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             beforeRowId?.let { put("beforeRowId", JsonPrimitive(it)) }
             put("limit", JsonPrimitive(limit))
@@ -867,9 +983,7 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): SubscribeAck {
-        val target = host.workspaceTarget()
-        val path = workspacePath ?: target?.first
-        val identity = workspaceIdentity ?: target?.second
+        val (path, identity) = resolveWorkspace(workspacePath, workspaceIdentity)
         // §7.11 identity key — the desktop's resolveWorkspaceKey (identity ?: path).
         val workspaceKey = identity?.trim()?.takeIf { it.isNotEmpty() } ?: path
             ?: throw TransportFailure(ErrorMapping.protocolFault("workspace-config subscribe without a workspace target"))
@@ -901,6 +1015,9 @@ internal class ChannelV4Plane(
         synchronized(subscriptions) {
             subscriptions[topic] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
         }
+        synchronized(topicWorkspaces) {
+            topicWorkspaces[topic] = path to identity
+        }
         return ack
     }
 
@@ -911,10 +1028,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): SubscribeAck {
-        val target = host.workspaceTarget()
+        val (resolvedPath, resolvedIdentity) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(resolvedPath ?: ""))
+            resolvedIdentity?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             if (base == null) put("base", kotlinx.serialization.json.JsonNull) else put("base", buildJsonObject {
                 put("logEpoch", JsonPrimitive(base.first))
@@ -932,11 +1049,15 @@ internal class ChannelV4Plane(
         // record exactly like a subscribe ack — the old code left the stale
         // subscriptionId/epoch in place, so post-resync frame routing and escalation
         // base comparisons ran against a generation the server had already retired.
+        val topic = V4Topics.conversation(sessionId)
         synchronized(subscriptions) {
-            subscriptions[V4Topics.conversation(sessionId)] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
+            subscriptions[topic] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
         }
         synchronized(subscriptionWorkspaces) {
-            subscriptionWorkspaces[sessionId] = workspacePath to (workspaceIdentity ?: target?.second)
+            subscriptionWorkspaces[sessionId] = resolvedPath to resolvedIdentity
+        }
+        synchronized(topicWorkspaces) {
+            topicWorkspaces[topic] = resolvedPath to resolvedIdentity
         }
         return ack
     }
@@ -947,10 +1068,7 @@ internal class ChannelV4Plane(
         workspaceIdentity: String?,
         projectId: String? = null,
     ): CommandAck {
-        val fromSubscription = envelope.sessionId?.let { synchronized(subscriptionWorkspaces) { subscriptionWorkspaces[it] } }
-        val target = host.workspaceTarget()
-        val wp = workspacePath ?: fromSubscription?.first ?: target?.first
-        val wi = workspaceIdentity ?: fromSubscription?.second ?: target?.second
+        val (wp, wi) = resolveSessionWorkspace(envelope.sessionId, workspacePath, workspaceIdentity)
         val arg = buildJsonObject {
             wp?.let { put("workspacePath", JsonPrimitive(it)) }
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
@@ -968,10 +1086,11 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ) {
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         unsubscribeTopic(
             topic = V4Topics.conversation(sessionId),
-            workspacePath = workspacePath,
-            workspaceIdentity = workspaceIdentity,
+            workspacePath = wp,
+            workspaceIdentity = wi,
             method = "unsubscribeConversationV4",
         )
         synchronized(subscriptionWorkspaces) { subscriptionWorkspaces.remove(sessionId) }
@@ -982,10 +1101,13 @@ internal class ChannelV4Plane(
         workspaceIdentity: String?,
     ) {
         val key = workspaceIdentity?.trim()?.takeIf { it.isNotEmpty() } ?: workspacePath ?: return
+        val topic = V4Topics.workspaceConfig(key)
+        val saved = synchronized(topicWorkspaces) { topicWorkspaces[topic] }
+        val (wp, wi) = resolveWorkspace(workspacePath ?: saved?.first, workspaceIdentity ?: saved?.second)
         unsubscribeTopic(
-            topic = V4Topics.workspaceConfig(key),
-            workspacePath = workspacePath,
-            workspaceIdentity = workspaceIdentity,
+            topic = topic,
+            workspacePath = wp,
+            workspaceIdentity = wi,
             method = "unsubscribeWorkspaceConfigV4",
         )
     }
@@ -1002,10 +1124,11 @@ internal class ChannelV4Plane(
         method: String,
     ) {
         val record = synchronized(subscriptions) { subscriptions.remove(topic) } ?: return
-        val target = host.workspaceTarget()
+        val saved = synchronized(topicWorkspaces) { topicWorkspaces.remove(topic) }
+        val (wp, wi) = resolveWorkspace(workspacePath ?: saved?.first, workspaceIdentity ?: saved?.second)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("subscriptionId", JsonPrimitive(record.subscriptionId))
         }
         try {
@@ -1019,11 +1142,16 @@ internal class ChannelV4Plane(
         }
     }
 
-    suspend fun backgroundBashOutput(sessionId: String, workId: String): JsonObject {
-        val target = host.workspaceTarget()
+    suspend fun backgroundBashOutput(
+        sessionId: String,
+        workId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): JsonObject {
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(target?.first ?: ""))
-            target?.second?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("workId", JsonPrimitive(workId))
         }
@@ -1034,9 +1162,7 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): SubscribeAck {
-        val target = host.workspaceTarget()
-        val path = workspacePath ?: target?.first
-        val identity = workspaceIdentity ?: target?.second
+        val (path, identity) = resolveWorkspace(workspacePath, workspaceIdentity)
         // §7.11 identity key — the desktop's resolveWorkspaceKey (identity ?: path).
         val key = identity?.trim()?.takeIf { it.isNotEmpty() } ?: path
             ?: throw TransportFailure(ErrorMapping.protocolFault("sessions-index subscribe without a workspace target"))
@@ -1058,6 +1184,9 @@ internal class ChannelV4Plane(
         val ack = SubscribeAck.decode(ackObj)
         synchronized(subscriptions) {
             subscriptions[topic] = SubscriptionRecord(ack.subscriptionId, ack.logEpoch, -1)
+        }
+        synchronized(topicWorkspaces) {
+            topicWorkspaces[topic] = path to identity
         }
         return ack
     }
@@ -1151,10 +1280,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("target", buildJsonObject {
                 put("rowId", JsonPrimitive(targetRowId))
@@ -1180,10 +1309,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("connectionId", JsonPrimitive(v4ConnectionIdOrThrow()))
             put("uploadId", JsonPrimitive(uploadId))
             put("sessionId", JsonPrimitive(sessionId))
@@ -1204,10 +1333,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("connectionId", JsonPrimitive(v4ConnectionIdOrThrow()))
             put("uploadId", JsonPrimitive(uploadId))
             put("sessionId", JsonPrimitive(sessionId))
@@ -1217,11 +1346,17 @@ internal class ChannelV4Plane(
         return v4CallObject("attachmentChunkV4", params)
     }
 
-    private suspend fun attachmentTerminal(method: String, uploadId: String, sessionId: String): JsonObject {
-        val target = host.workspaceTarget()
+    private suspend fun attachmentTerminal(
+        method: String,
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String?,
+        workspaceIdentity: String?,
+    ): JsonObject {
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(target?.first ?: ""))
-            target?.second?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("connectionId", JsonPrimitive(v4ConnectionIdOrThrow()))
             put("uploadId", JsonPrimitive(uploadId))
             put("sessionId", JsonPrimitive(sessionId))
@@ -1229,11 +1364,19 @@ internal class ChannelV4Plane(
         return v4CallObject(method, params)
     }
 
-    suspend fun attachmentCommit(uploadId: String, sessionId: String): JsonObject =
-        attachmentTerminal("attachmentCommitV4", uploadId, sessionId)
+    suspend fun attachmentCommit(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): JsonObject = attachmentTerminal("attachmentCommitV4", uploadId, sessionId, workspacePath, workspaceIdentity)
 
-    suspend fun attachmentAbort(uploadId: String, sessionId: String): JsonObject =
-        attachmentTerminal("attachmentAbortV4", uploadId, sessionId)
+    suspend fun attachmentAbort(
+        uploadId: String,
+        sessionId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): JsonObject = attachmentTerminal("attachmentAbortV4", uploadId, sessionId, workspacePath, workspaceIdentity)
 
     suspend fun attachmentRead(
         sessionId: String,
@@ -1246,10 +1389,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
             if (targetRowId != null && targetEntityId != null) {
@@ -1275,10 +1418,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
             attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
@@ -1294,10 +1437,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
             attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
@@ -1315,10 +1458,10 @@ internal class ChannelV4Plane(
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
             attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
@@ -1576,10 +1719,10 @@ internal class ChannelV4Plane(
     }
 
     suspend fun setThoughtLevel(workspacePath: String?, workspaceIdentity: String?, sessionId: String, thoughtLevel: String, expectedRevision: Long?): JsonObject {
-        val target = host.workspaceTarget()
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val raw = v4Call("setThoughtLevel", RpcValue.Obj(buildJsonObject {
-            put("workspacePath", JsonPrimitive(workspacePath ?: target?.first ?: ""))
-            (workspaceIdentity ?: target?.second)?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("thoughtLevel", JsonPrimitive(thoughtLevel))
             expectedRevision?.let { put("expectedRevision", JsonPrimitive(it)) }
@@ -2095,12 +2238,17 @@ internal class ChannelV4Plane(
     // ---- C7 (Phase 3C): task-plane tool-output slice — phase3c notes; the shipped
     // facade answers null (stub), which maps to a null result (fallback path).
 
-    suspend fun taskSnapshotToolCallsSlice(taskId: String, toolCallIds: List<String>): JsonObject? {
-        val target = host.workspaceTarget()
+    suspend fun taskSnapshotToolCallsSlice(
+        taskId: String,
+        toolCallIds: List<String>,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): JsonObject? {
+        val (wp, wi) = resolveSessionWorkspace(taskId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
             put("taskId", JsonPrimitive(taskId))
-            put("workspacePath", JsonPrimitive(target?.first ?: ""))
-            target?.second?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            put("workspacePath", JsonPrimitive(wp ?: ""))
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("toolCallIds", JsonArray(toolCallIds.map { JsonPrimitive(it) }))
         }
         return when (val raw = v4Call("getTaskSnapshotToolCallsSlice", RpcValue.Obj(params))) {
@@ -2115,12 +2263,16 @@ internal class ChannelV4Plane(
      * left open). Null = the host refused/unavailable (typed fault surfaced by the
      * caller's error face, never a silent 0).
      */
-    suspend fun getTaskTokenUsage(sessionId: String): JsonObject? {
-        val target = host.workspaceTarget()
+    suspend fun getTaskTokenUsage(
+        sessionId: String,
+        workspacePath: String? = null,
+        workspaceIdentity: String? = null,
+    ): JsonObject? {
+        val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
         val params = buildJsonObject {
             put("sessionId", JsonPrimitive(sessionId))
-            target?.first?.let { put("workspacePath", JsonPrimitive(it)) }
-            target?.second?.let { put("workspaceIdentity", JsonPrimitive(it)) }
+            wp?.let { put("workspacePath", JsonPrimitive(it)) }
+            wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
         }
         return when (val raw = v4Call("getTaskTokenUsage", RpcValue.Obj(params))) {
             is RpcValue.Obj -> raw.json as? JsonObject
