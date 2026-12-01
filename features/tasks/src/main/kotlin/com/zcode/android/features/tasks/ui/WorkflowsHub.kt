@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
@@ -21,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +153,7 @@ fun WorkflowsHub(
             modifier = Modifier.padding(horizontal = 4.dp).testTag("workflow_management_error"),
         )
     }
+    val hubScope = rememberCoroutineScope()
     deleteFor?.let { wf ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { deleteFor = null },
@@ -160,7 +165,7 @@ fun WorkflowsHub(
                 TextButton(onClick = {
                     val target = wf
                     deleteFor = null
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                    hubScope.launch {
                         val result = port.deleteSavedWorkflow(target.name)
                         managementError = when {
                             result == null -> unavailable
@@ -182,7 +187,7 @@ fun WorkflowsHub(
             onDismissRequest = { renameFor = null },
             title = { Text(stringResource(R.string.workflow_rename_title, wf.name)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     androidx.compose.material3.OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -198,7 +203,7 @@ fun WorkflowsHub(
                     val target = wf
                     val newDescription = name
                     renameFor = null
-                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                    hubScope.launch {
                         val result = port.renameSavedWorkflow(target.name, newDescription)
                         managementError = when {
                             result == null -> unavailable
@@ -219,11 +224,11 @@ fun WorkflowsHub(
             onDismissRequest = { moveFor = null },
             title = { Text(stringResource(R.string.workflow_move_title, wf.name)) },
             text = {
-                Column {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     if (workspaces.isEmpty()) {
                         Text(stringResource(R.string.workflow_move_none))
                     } else {
-                        workspaces.take(8).forEach { ws ->
+                        workspaces.forEach { ws ->
                             androidx.compose.material3.ListItem(
                                 headlineContent = { Text(ws.label) },
                                 supportingContent = { Text(ws.key) },
@@ -235,7 +240,7 @@ fun WorkflowsHub(
                                         val target = wf
                                         val wsKey = ws.key
                                         moveFor = null
-                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                                        hubScope.launch {
                                             val result = port.moveSavedWorkflow(target.name, wsKey)
                                             managementError = when {
                                                 result == null -> unavailable
@@ -306,37 +311,39 @@ private fun WorkflowRow(
         ) {
             Text(stringResource(R.string.workflow_run_action))
         }
-        // G42-P23: the management overflow (Delete / Rename / Move-to-project).
+        // G42-P23: the management overflow (Delete / Rename / Move-to-project), properly anchored inside Box.
         var menuOpen by remember { mutableStateOf(false) }
         val manageDesc = stringResource(R.string.workflow_manage_a11y, wf.name)
-        androidx.compose.material3.IconButton(
-            onClick = { menuOpen = true },
-            modifier = Modifier
-                .testTag("workflow_manage_${wf.name}")
-                .semantics { contentDescription = manageDesc },
-        ) {
-            androidx.compose.material.icons.Icons.Filled.MoreVert.let {
-                // Decorative — the button's own desc (above) is the announced label.
-                androidx.compose.material3.Icon(imageVector = it, contentDescription = null)
+        androidx.compose.foundation.layout.Box {
+            androidx.compose.material3.IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier
+                    .testTag("workflow_manage_${wf.name}")
+                    .semantics { contentDescription = manageDesc },
+            ) {
+                androidx.compose.material.icons.Icons.Filled.MoreVert.let {
+                    // Decorative — the button's own desc (above) is the announced label.
+                    androidx.compose.material3.Icon(imageVector = it, contentDescription = null)
+                }
             }
-        }
-        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.workflow_rename_action)) },
-                onClick = { menuOpen = false; onRename() },
-                modifier = Modifier.testTag("workflow_menu_rename"),
-            )
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.workflow_move_action)) },
-                onClick = { menuOpen = false; onMove() },
-                enabled = moveAvailable,
-                modifier = Modifier.testTag("workflow_menu_move"),
-            )
-            androidx.compose.material3.DropdownMenuItem(
-                text = { Text(stringResource(R.string.workflow_delete_action), color = MaterialTheme.colorScheme.error) },
-                onClick = { menuOpen = false; onDelete() },
-                modifier = Modifier.testTag("workflow_menu_delete"),
-            )
+            androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.workflow_rename_action)) },
+                    onClick = { menuOpen = false; onRename() },
+                    modifier = Modifier.testTag("workflow_menu_rename"),
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.workflow_move_action)) },
+                    onClick = { menuOpen = false; onMove() },
+                    enabled = moveAvailable,
+                    modifier = Modifier.testTag("workflow_menu_move"),
+                )
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(stringResource(R.string.workflow_delete_action), color = MaterialTheme.colorScheme.error) },
+                    onClick = { menuOpen = false; onDelete() },
+                    modifier = Modifier.testTag("workflow_menu_delete"),
+                )
+            }
         }
     }
 }
@@ -371,6 +378,12 @@ internal fun RunWorkflowSheet(
     var targetTaskId by remember(workflow.name) { mutableStateOf(tasks.firstOrNull()?.taskId) }
     val requiredMissing = workflow.requiredArgs.any { values.value[it.name].isNullOrBlank() }
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("run_workflow_sheet")) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
         Text(
             stringResource(R.string.workflow_run_title, workflow.name),
             style = MaterialTheme.typography.titleMedium,
@@ -403,7 +416,7 @@ internal fun RunWorkflowSheet(
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("workflow_no_tasks"),
             )
         }
-        tasks.take(8).forEach { t ->
+        tasks.forEach { t ->
             ListItem(
                 headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = { if (targetTaskId == t.taskId) Text("✓", color = MaterialTheme.colorScheme.primary) },
@@ -423,5 +436,6 @@ internal fun RunWorkflowSheet(
             ) { Text(stringResource(R.string.workflow_run_action)) }
         }
         Spacer(Modifier.height(8.dp))
+        }
     }
 }

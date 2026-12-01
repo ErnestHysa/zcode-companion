@@ -139,7 +139,13 @@ fun TerminalScreen(
             }
             Spacer(Modifier.weight(1f))
             AssistChip(onClick = { paused = !paused }, label = { Text(stringResource(if (paused) R.string.terminal_resume else R.string.terminal_pause)) })
-            AssistChip(onClick = { searchMode = !searchMode }, label = { Text(stringResource(R.string.terminal_search)) })
+            AssistChip(
+                onClick = {
+                    searchMode = !searchMode
+                    if (!searchMode) searchQuery = ""
+                },
+                label = { Text(stringResource(R.string.terminal_search)) },
+            )
         }
 
         when {

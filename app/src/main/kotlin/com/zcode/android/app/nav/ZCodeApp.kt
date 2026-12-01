@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
@@ -305,23 +306,20 @@ fun ZCodeApp(
             androidx.compose.runtime.CompositionLocalProvider(
                 com.zcode.android.core.ui.components.LocalNotifier provides notifier,
             ) {
-    // G43-P24 (vc52 Phase 13): the What's-new sheet owed ONCE after updating into
-    // a recorded version (the record rides the install handoff; dismiss persists).
-    val whatsNewPrefs by container.stores.preferencesRepository.observe()
-        .collectAsState(com.zcode.android.domain.model.AppPreferences())
+    // G43-P24 (vc52 Phase 13): reuse `prefs` collected above (no duplicate DataStore collection).
     val installedVersionCode = remember {
         runCatching {
             container.appContext.packageManager.getPackageInfo(container.appContext.packageName, 0).longVersionCode
         }.getOrNull()
     }
-    val owesWhatsNew = !whatsNewPrefs.whatsNewShown &&
-        whatsNewPrefs.whatsNewNotes != null &&
-        whatsNewPrefs.whatsNewVersionCode != null &&
-        whatsNewPrefs.whatsNewVersionCode == installedVersionCode
+    val owesWhatsNew = !prefs.whatsNewShown &&
+        prefs.whatsNewNotes != null &&
+        prefs.whatsNewVersionCode != null &&
+        prefs.whatsNewVersionCode == installedVersionCode
     if (owesWhatsNew) {
         com.zcode.android.app.settings.WhatsNewDialog(
-            versionName = whatsNewPrefs.whatsNewVersionName,
-            notes = whatsNewPrefs.whatsNewNotes,
+            versionName = prefs.whatsNewVersionName,
+            notes = prefs.whatsNewNotes,
             onDismiss = {
                 scope.launch {
                     container.stores.preferencesRepository.update { p -> p.copy(whatsNewShown = true) }
@@ -659,6 +657,9 @@ fun ZCodeApp(
                 }.joinToString(", ").ifBlank { "macOS permissions" }
                 androidx.compose.foundation.layout.Column(
                     Modifier
+                        .align(androidx.compose.ui.Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                         .fillMaxWidth()
                         .background(
                             MaterialTheme.colorScheme.errorContainer,

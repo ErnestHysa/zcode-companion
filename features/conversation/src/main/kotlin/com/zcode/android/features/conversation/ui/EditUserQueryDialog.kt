@@ -3,6 +3,8 @@ package com.zcode.android.features.conversation.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,10 +44,16 @@ fun EditUserQueryDialog(
     // B2.13: keyed on the row's current text — reopening with different text re-seeds.
     var text by remember(initialText) { mutableStateOf(initialText) }
     var confirmOpen by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = confirmOpen) { confirmOpen = false }
     // B3-sheets: ONE sheet — the edit, then an in-sheet review step (the old edit →
     // confirm double modal is gone; the confirm is still a deliberate second tap).
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
             if (confirmOpen) {
                 Column(Modifier.testTag("edit_confirm_dialog")) {
                     Text(stringResource(R.string.edit_confirm_title), style = MaterialTheme.typography.titleMedium)

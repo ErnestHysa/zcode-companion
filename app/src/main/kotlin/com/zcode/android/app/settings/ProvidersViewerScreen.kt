@@ -187,7 +187,8 @@ private fun ProviderModelLine(providerId: String, model: com.zcode.android.domai
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp)
             .testTag("provider_model_${providerId}_${model.id}"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

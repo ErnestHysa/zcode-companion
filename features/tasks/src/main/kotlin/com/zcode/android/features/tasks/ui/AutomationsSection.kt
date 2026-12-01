@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -217,7 +219,7 @@ fun AutomationsSection(
                 workspaces = workspaces,
             )
         }
-        lists?.offPeak?.takeIf { it.isNotEmpty() }?.let { peaks ->
+        lists?.offPeak?.let { peaks ->
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -227,8 +229,8 @@ fun AutomationsSection(
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                // G29 (vc51 Phase 4C): the authoring entry — create rides the channel's
-                // createTask word (the desktop's OffPeakEditView surface, mobile-shaped).
+                // G29 (vc51 Phase 4C) + F-VC58-F: keep the authoring entry visible even when
+                // the queue is empty so users can create their first off-peak task from Android.
                 TextButton(
                     onClick = { showOffPeakCreate = true },
                     enabled = !busy,
@@ -553,7 +555,14 @@ private fun AutomationRunsSheet(
     LaunchedEffect(automation.automationId) { result = port.runs(automation.automationId) }
 
     ZCodeModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("automation_runs_sheet")) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .testTag("automation_runs_sheet"),
+        ) {
             Text(stringResource(R.string.automations_runs_title), style = MaterialTheme.typography.titleMedium)
             Text(automation.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -783,7 +792,7 @@ private fun OffPeakCreateDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.offpeak_create_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 androidx.compose.material3.OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },

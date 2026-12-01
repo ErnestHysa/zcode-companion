@@ -396,7 +396,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.setTaskArchived(taskId, archived)
             actionNotice.value = if (ok) {
                 refresh()
-                if (archived) "Task archived — restore it on the desktop" else "Task unarchived"
+                if (archived) "Task archived — view or restore it from Archived" else "Task unarchived"
             } else {
                 "Couldn't update the task — try again"
             }

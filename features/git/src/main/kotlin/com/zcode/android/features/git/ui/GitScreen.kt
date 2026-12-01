@@ -4,6 +4,8 @@ import androidx.compose.ui.res.stringResource
 import com.zcode.android.features.git.R
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -199,12 +201,11 @@ fun GitScreen(
         modifier = Modifier.fillMaxSize().padding(8.dp).testTag("git_list"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(key = "header") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // B2.18: the route already renders "Git" — no second header.
-                Text(stringResource(R.string.git_read_only), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        // F-VC58-F: removed stale "read-only" label (GitScreen supports full Commit/Push/
+        // Branches/Stage/Unstage/Discard/Checkpoints write flows), keeping a stable 0dp
+        // top anchor so dynamic banners inserted below it (e.g. BranchIssueCard) stay
+        // anchored inside the viewport instead of scrolling above item 0.
+        item(key = "header") { Spacer(Modifier.height(0.dp)) }
 
         // F-P40-C (pass-0 Phase 4): the branch write ack's TYPED issue renders at ack
         // time, pane-level — the sheet is already closed when the result lands (the
@@ -258,7 +259,19 @@ fun GitScreen(
                     ZCodeButton(onClick = {
                         scope.launch {
                             val summary = port.summary()
-                            ui = ui.copy(unavailable = summary == null || !summary.isRepository)
+                            val unavailableNow = summary == null || !summary.isRepository
+                            ui = ui.copy(summary = summary, unavailable = unavailableNow)
+                            if (!unavailableNow) {
+                                fetchChanges()
+                                val history = runCatching { port.commits(0, COMMIT_PAGE) }
+                                val historyError = history.exceptionOrNull()
+                                ui = ui.copy(
+                                    commits = history.getOrNull()?.let { it.commits to it.hasMore }
+                                        ?: (emptyList<GitCommit>() to false),
+                                    historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
+                                )
+                                fetchComparison()
+                            }
                         }
                     }) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
                 }
@@ -484,7 +497,11 @@ fun GitScreen(
         CommitSheet(
             identity = gitIdentity,
             generating = generating,
-            onDismiss = { showCommit = false },
+            onDismiss = {
+                showCommit = false
+                generatedMessage = null
+                generateRefusal = null
+            },
             onGenerate = {
                 scope.launch {
                     generating = true
@@ -1055,7 +1072,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
             onDismissRequest = { restoringFor = null },
             title = { Text(stringResource(R.string.checkpoint_restore_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.checkpoint_restore_body, from.checkpointId, to?.checkpointId ?: ""))
                     confirmDiffFiles?.takeIf { it.isNotEmpty() }?.let { files ->
                         Text(

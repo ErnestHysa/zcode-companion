@@ -103,17 +103,19 @@ fun UsageScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun load(rangeKey: String) {
-        scope.launch {
-            loading = true
-            error = null
-            val result = port.appUsage(rangeKey)
-            snapshot = result.snapshot
-            error = result.error
-            loading = false
-        }
+    suspend fun loadNow(rangeKey: String) {
+        loading = true
+        error = null
+        val result = port.appUsage(rangeKey)
+        snapshot = result.snapshot
+        error = result.error
+        loading = false
     }
-    LaunchedEffect(Unit) { load(range) }
+
+    fun load(rangeKey: String) {
+        scope.launch { loadNow(rangeKey) }
+    }
+    LaunchedEffect(Unit) { loadNow(range) }
 
     val topBarScroll = rememberZCodeTopBarScroll()
     Scaffold(
@@ -134,7 +136,7 @@ fun UsageScreen(
             onRefresh = {
                 scope.launch {
                     refreshing = true
-                    load(range)
+                    loadNow(range)
                     refreshing = false
                 }
             },

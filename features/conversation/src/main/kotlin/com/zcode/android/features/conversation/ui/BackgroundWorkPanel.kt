@@ -1,6 +1,7 @@
 package com.zcode.android.features.conversation.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,7 +102,7 @@ private fun BackgroundWorkSheet(
     onDismiss: () -> Unit,
 ) {
     var viewer by remember { mutableStateOf<OutputRequest?>(null) }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    com.zcode.android.core.ui.components.ZCodeModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -203,12 +204,24 @@ internal fun OutputViewer(result: Any?, onRetry: (() -> Unit)? = null) {
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = MaterialTheme.shapes.small,
                 ) {
-                    Text(
-                        result.output.ifBlank { stringResource(R.string.background_work_output_empty) },
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(8.dp),
-                    )
+                    Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                        if (result.output.isNotBlank()) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                CopyIconButton(text = result.output, tag = "background_work_copy")
+                            }
+                        }
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            ) {
+                                Text(
+                                    result.output.ifBlank { stringResource(R.string.background_work_output_empty) },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                 }
                 Text(
                     listOfNotNull(

@@ -176,12 +176,39 @@ fun SettingsScreen(
             EndpointsSection(container = container, endpointName = endpointName, desktopVersion = desktopVersion)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
+            // F-VC58-F: Core phone settings sit immediately below Connection/Endpoints
+            // so Appearance, Conversation, and Notifications/Background don't hide behind
+            // 14 read-only Desktop inspector rows. Every viewer stays intact right below.
+            SectionHeader(stringResource(R.string.settings_section_appearance))
+            AppearanceSection(container = container)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            SectionHeader(stringResource(R.string.settings_section_conversation))
+            InteractionBehaviorSection(container = container)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+            SectionHeader(stringResource(R.string.settings_section_notifications))
+            NotificationsSection(container = container)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
             SectionHeader(stringResource(R.string.settings_section_insights))
             SettingsRow(
                 title = stringResource(R.string.settings_usage_row),
                 subtitle = stringResource(R.string.settings_usage_sub),
                 tag = "settings_usage",
                 onClick = onOpenUsage,
+            )
+            SettingsRow(
+                title = stringResource(R.string.settings_memory_row),
+                subtitle = stringResource(R.string.settings_memory_sub),
+                tag = "settings_memory",
+                onClick = onOpenMemory,
+            )
+            SettingsRow(
+                title = stringResource(R.string.settings_providers_row),
+                subtitle = stringResource(R.string.settings_providers_sub),
+                tag = "settings_providers",
+                onClick = onOpenProviders,
             )
             SettingsRow(
                 title = stringResource(R.string.settings_plugins_row),
@@ -208,16 +235,10 @@ fun SettingsScreen(
                 onClick = onOpenSubagents,
             )
             SettingsRow(
-                title = stringResource(R.string.settings_providers_row),
-                subtitle = stringResource(R.string.settings_providers_sub),
-                tag = "settings_providers",
-                onClick = onOpenProviders,
-            )
-            SettingsRow(
-                title = stringResource(R.string.settings_bots_row),
-                subtitle = stringResource(R.string.settings_bots_sub),
-                tag = "settings_bots",
-                onClick = onOpenBots,
+                title = stringResource(R.string.settings_commands_row),
+                subtitle = stringResource(R.string.settings_commands_sub),
+                tag = "settings_commands",
+                onClick = onOpenCommands,
             )
             SettingsRow(
                 title = stringResource(R.string.hooks_viewer_title),
@@ -226,16 +247,10 @@ fun SettingsScreen(
                 onClick = onOpenHooks,
             )
             SettingsRow(
-                title = stringResource(R.string.settings_commands_row),
-                subtitle = stringResource(R.string.settings_commands_sub),
-                tag = "settings_commands",
-                onClick = onOpenCommands,
-            )
-            SettingsRow(
-                title = stringResource(R.string.settings_memory_row),
-                subtitle = stringResource(R.string.settings_memory_sub),
-                tag = "settings_memory",
-                onClick = onOpenMemory,
+                title = stringResource(R.string.settings_bots_row),
+                subtitle = stringResource(R.string.settings_bots_sub),
+                tag = "settings_bots",
+                onClick = onOpenBots,
             )
             SettingsRow(
                 title = stringResource(R.string.settings_scenes_row),
@@ -294,22 +309,6 @@ fun SettingsScreen(
                 tag = "settings_send_feedback",
                 onClick = { feedbackOpen = true },
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            // Phase 4F (H1.4-phase1): the first phone appearance preference.
-            SectionHeader(stringResource(R.string.settings_section_appearance))
-            AppearanceSection(container = container)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            // G4/AC6 (vc51): the default interaction behavior (the desktop's
-            // settings.zcodeInteractionBehavior Queue/Guide) — seeds the composer's
-            // follow-up steering while the session's wire followupMode is unset.
-            SectionHeader(stringResource(R.string.settings_section_conversation))
-            InteractionBehaviorSection(container = container)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            SectionHeader(stringResource(R.string.settings_section_notifications))
-            NotificationsSection(container = container)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             SectionHeader(stringResource(R.string.settings_section_privacy))
@@ -405,7 +404,7 @@ fun SettingsScreen(
                         signedInAccount!!.provider,
                     ),
                     tag = "settings_zcode_account",
-                    onClick = {},
+                    onClick = null,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
@@ -595,7 +594,7 @@ internal fun AddDirectEndpointDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.settings_add_direct_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 androidx.compose.material3.OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1608,7 +1607,7 @@ internal fun AutoArchivePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_autoarchive_row)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (days in listOf(0, 3, 7, 14, 30)) {
                     PickerRadioRow(
                         selected = current == days,
@@ -1639,7 +1638,7 @@ internal fun ThemePickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_theme_row_title)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (mode in com.zcode.android.domain.model.AppPreferences.ThemeMode.entries) {
                     PickerRadioRow(
                         selected = current == mode,
@@ -1706,32 +1705,25 @@ private fun InteractionBehaviorSection(container: AppContainer) {
     if (pickerOpen) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { pickerOpen = false },
-            title = { Text(stringResource(R.string.settings_interaction_row_title)) },
-            text = {
-                Column {
-                    val options: List<String?> = listOf(null, "queue", "guide")
-                    for (behavior in options) {
-                        val selected = prefs.interactionBehavior == behavior
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        container.stores.preferencesRepository.update { p -> p.copy(interactionBehavior = behavior) }
-                                    }
-                                    pickerOpen = false
-                                }
-                                .padding(vertical = 10.dp)
-                                .testTag("settings_interaction_${behavior ?: "desktop"}"),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            androidx.compose.material3.RadioButton(selected = selected, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(behaviorLabel(behavior))
-                        }
-                    }
+        title = { Text(stringResource(R.string.settings_interaction_row_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val options: List<String?> = listOf(null, "queue", "guide")
+                for (behavior in options) {
+                    PickerRadioRow(
+                        selected = prefs.interactionBehavior == behavior,
+                        label = behaviorLabel(behavior),
+                        tag = "settings_interaction_${behavior ?: "desktop"}",
+                        onClick = {
+                            scope.launch {
+                                container.stores.preferencesRepository.update { p -> p.copy(interactionBehavior = behavior) }
+                            }
+                            pickerOpen = false
+                        },
+                    )
                 }
-            },
+            }
+        },
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { pickerOpen = false }) {

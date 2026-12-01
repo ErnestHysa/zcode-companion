@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -116,6 +119,21 @@ fun MemoryViewerScreen(
                 onValueChange = { query = it },
                 placeholder = { Text(stringResource(R.string.memory_search_hint)) },
                 singleLine = true,
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        androidx.compose.material3.IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.testTag("memory_search_clear"),
+                        ) {
+                            androidx.compose.material3.Icon(
+                                androidx.compose.material.icons.Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.feedback_close),
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -133,27 +151,33 @@ fun MemoryViewerScreen(
                     loading && snapshot == null ->
                         LoadingSkeleton(Modifier.fillMaxSize().testTag("memory_loading"), rows = 4)
                     snapshot?.error != null ->
-                        com.zcode.android.core.ui.components.ErrorState(
-                            title = stringResource(R.string.memory_viewer_unavailable),
-                            message = friendlyFaultMessage(snapshot?.error),
-                            modifier = Modifier.testTag("memory_error"),
-                            onRetry = { refreshing = true; scope.launch { load() } },
-                        )
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            com.zcode.android.core.ui.components.ErrorState(
+                                title = stringResource(R.string.memory_viewer_unavailable),
+                                message = friendlyFaultMessage(snapshot?.error),
+                                modifier = Modifier.testTag("memory_error"),
+                                onRetry = { refreshing = true; scope.launch { load() } },
+                            )
+                        }
                     snapshot?.workspaces?.isEmpty() == true ->
-                        EmptyState(
-                            title = stringResource(R.string.memory_viewer_empty),
-                            modifier = Modifier.fillMaxSize().testTag("memory_empty"),
-                        )
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            EmptyState(
+                                title = stringResource(R.string.memory_viewer_empty),
+                                modifier = Modifier.fillMaxWidth().testTag("memory_empty"),
+                            )
+                        }
                     else -> {
                         val groups = snapshot?.workspaces ?: return@PullToRefreshBox
                         val filtered = groups.map { ws ->
                             if (query.isBlank()) ws else ws.copy(files = ws.files.filter { it.name.contains(query, ignoreCase = true) })
                         }.filter { query.isBlank() || it.files.isNotEmpty() }
                         if (filtered.isEmpty()) {
-                            EmptyState(
-                                title = stringResource(R.string.memory_search_empty),
-                                modifier = Modifier.fillMaxSize().testTag("memory_search_empty"),
-                            )
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                EmptyState(
+                                    title = stringResource(R.string.memory_search_empty),
+                                    modifier = Modifier.fillMaxWidth().testTag("memory_search_empty"),
+                                )
+                            }
                         } else {
                             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("memory_list")) {
                                 filtered.forEach { ws ->
@@ -191,61 +215,112 @@ fun MemoryViewerScreen(
     }
 
     if (openFile != null) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        var copied by remember(openFile) { mutableStateOf(false) }
         ZCodeModalBottomSheet(onDismissRequest = { openFile = null; page = null }) {
             Column(Modifier.fillMaxWidth().testTag("memory_file_sheet")) {
-                Text(
-                    openFile?.name ?: "",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                val p = page
-                when {
-                    p == null -> androidx.compose.material3.LinearProgressIndicator(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("memory_file_loading"),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        openFile?.name ?: "",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
-                    p.error == null && p.truncated -> Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            stringResource(R.string.memory_file_too_large),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.testTag("memory_file_too_large"),
-                        )
-                        Text(
-                            p.content ?: "",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp).testTag("memory_file_content"),
+                    val copyText = page?.content?.takeIf { it.isNotBlank() }
+                    if (copyText != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
+                                copied = true
+                            },
+                            modifier = Modifier.testTag("memory_file_copy"),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (copied) com.zcode.android.features.conversation.R.string.row_copied
+                                    else com.zcode.android.features.conversation.R.string.row_copy,
+                                ),
+                            )
+                        }
+                    }
+                    androidx.compose.material3.IconButton(
+                        onClick = { openFile = null; page = null },
+                        modifier = Modifier.testTag("memory_file_close"),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            androidx.compose.material.icons.Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.feedback_close),
                         )
                     }
-                    p.error != null -> Column(Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            stringResource(R.string.memory_file_unreadable),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.testTag("memory_file_unreadable"),
-                        )
-                        Text(
-                            // The changed/deleted honest face: the listing is stale — refresh.
-                            stringResource(R.string.memory_file_changed_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp).testTag("memory_file_changed"),
-                        )
-                        Text(
-                            friendlyFaultMessage(p.error),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    else -> Text(
-                        p.content ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier
-                            .padding(horizontal = 16.dp)
-                            .testTag("memory_file_content"),
-                    )
                 }
-                androidx.compose.foundation.layout.Spacer(Modifier.padding(vertical = 16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                val p = page
+                // F-VC58-D: scrollable body with SelectionContainer so arbitrarily long memory
+                // markdown files scroll smoothly from top to bottom inside the modal sheet.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("memory_file_scroll"),
+                ) {
+                    when {
+                        p == null -> androidx.compose.material3.LinearProgressIndicator(
+                            Modifier.fillMaxWidth().testTag("memory_file_loading"),
+                        )
+                        p.error == null && p.truncated -> {
+                            Text(
+                                stringResource(R.string.memory_file_too_large),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("memory_file_too_large"),
+                            )
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    p.content ?: "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(top = 8.dp).testTag("memory_file_content"),
+                                )
+                            }
+                        }
+                        p.error != null -> {
+                            Text(
+                                stringResource(R.string.memory_file_unreadable),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("memory_file_unreadable"),
+                            )
+                            Text(
+                                // The changed/deleted honest face: the listing is stale — refresh.
+                                stringResource(R.string.memory_file_changed_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp).testTag("memory_file_changed"),
+                            )
+                            Text(
+                                friendlyFaultMessage(p.error),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        else -> androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                p.content ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth().testTag("memory_file_content"),
+                            )
+                        }
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(vertical = 12.dp))
+                }
             }
         }
     }

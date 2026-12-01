@@ -215,7 +215,7 @@ fun SessionModeChips(
             confirmButton = { TextButton(onClick = { followupSheet = false }) { Text(stringResource(R.string.action_close)) } },
             title = { Text(stringResource(R.string.followup_title), style = MaterialTheme.typography.titleSmall) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     for (mode in listOf("queue", "guide")) {
                         val selected = mode == followupMode
                         androidx.compose.material3.ListItem(
@@ -251,7 +251,7 @@ fun SessionModeChips(
             confirmButton = { TextButton(onClick = { effortSheet = false }) { Text(stringResource(R.string.action_close)) } },
             title = { Text(stringResource(R.string.effort_dialog_title), style = MaterialTheme.typography.titleSmall) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     for (level in config.thoughtLevels) {
                         val selected = level == config.thought
                         androidx.compose.material3.ListItem(

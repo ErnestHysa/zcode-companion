@@ -234,9 +234,28 @@ internal fun AutomationEditorDialog(
     fun requestDismiss() { if (dirty) confirmDiscard = true else onDismiss() }
 
     AlertDialog(
-        onDismissRequest = { requestDismiss() },
-        title = { Text(stringResource(if (existing != null) R.string.automations_edit_title else R.string.automations_create_title)) },
+        onDismissRequest = { if (modelSheet) modelSheet = false else requestDismiss() },
+        title = {
+            if (modelSheet) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.automations_field_model),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { modelSheet = false }) {
+                        Text(stringResource(com.zcode.android.core.ui.R.string.action_back))
+                    }
+                }
+            } else {
+                Text(stringResource(if (existing != null) R.string.automations_edit_title else R.string.automations_create_title))
+            }
+        },
         text = {
+            if (modelSheet) {
+                // F-VC58-F: render inline ModelPickerContent INSIDE the dialog (page 2)
+                // instead of outside behind the dimmed scrim where it was unreachable.
+                modelPicker(s.model, { p, m -> s = s.copy(model = p to m); modelSheet = false }, { modelSheet = false })
+            } else {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -402,8 +421,10 @@ internal fun AutomationEditorDialog(
                 }
                 Text(stringResource(R.string.automations_field_mode, mode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            }
         },
         confirmButton = {
+            if (!modelSheet) {
             ZCodeButton(
                 onClick = {
                     val once = s.once
@@ -428,16 +449,16 @@ internal fun AutomationEditorDialog(
             // N-BC-2 (vc52 Phase 10): the title switches Create/Save per mode — the
             // button now does too (an EDIT said "Create" over an existing row).
             ) { Text(stringResource(if (existing == null) R.string.create_confirm else R.string.automation_form_save)) }
+            }
         },
         dismissButton = {
+            if (!modelSheet) {
             TextButton(onClick = { requestDismiss() }, modifier = Modifier.testTag("automation_form_cancel")) {
                 Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel))
             }
+            }
         },
     )
-    if (modelSheet) {
-        modelPicker(s.model, { p, m -> s = s.copy(model = p to m); modelSheet = false }, { modelSheet = false })
-    }
     if (confirmDiscard) {
         // Desktop automations.unsaved.*: "Discard scheduled task draft?"
         AlertDialog(

@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -2139,11 +2142,34 @@ fun AttachmentViewerDialog(
                 }.getOrNull()
             }
             if (decoded != null) {
+                var zoom by androidx.compose.runtime.remember(att.ref) { androidx.compose.runtime.mutableStateOf(1f) }
+                var pan by androidx.compose.runtime.remember(att.ref) {
+                    androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+                }
                 androidx.compose.foundation.Image(
                     bitmap = decoded,
                     contentDescription = att.fileName,
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().testTag("attachment_viewer_image"),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(att.ref) {
+                            detectTransformGestures { _, gesturePan, gestureZoom, _ ->
+                                val nextZoom = (zoom * gestureZoom).coerceIn(1f, 5f)
+                                zoom = nextZoom
+                                pan = if (nextZoom <= 1.01f) {
+                                    androidx.compose.ui.geometry.Offset.Zero
+                                } else {
+                                    pan + gesturePan
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = zoom
+                            scaleY = zoom
+                            translationX = pan.x
+                            translationY = pan.y
+                        }
+                        .testTag("attachment_viewer_image"),
                 )
             } else {
                 androidx.compose.foundation.layout.Box(
@@ -2171,7 +2197,8 @@ fun AttachmentViewerDialog(
                 onClick = onDismiss,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 32.dp, end = 12.dp)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, end = 12.dp)
                     .testTag("attachment_viewer_close"),
             ) {
                 Text(stringResource(R.string.attachment_viewer_close), color = androidx.compose.ui.graphics.Color.White)

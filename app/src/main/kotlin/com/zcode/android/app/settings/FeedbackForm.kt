@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +73,12 @@ fun FeedbackFormDialog(
         modifier = modifier.testTag("feedback_dialog"),
         title = { Text(stringResource(R.string.settings_feedback_title)) },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 val r = result
                 when {
                     r is FeedbackResult.Ticket -> Text(
@@ -86,14 +93,16 @@ fun FeedbackFormDialog(
                         modifier = Modifier.testTag("feedback_result"),
                     )
                     else -> {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            types.forEach { (value, label) ->
-                                FilterChip(
-                                    selected = type == value,
-                                    onClick = { type = value },
-                                    label = { Text(stringResource(label)) },
-                                    modifier = Modifier.testTag("feedback_type_$value"),
-                                )
+                        types.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                pair.forEach { (value, label) ->
+                                    FilterChip(
+                                        selected = type == value,
+                                        onClick = { type = value },
+                                        label = { Text(stringResource(label), maxLines = 1) },
+                                        modifier = Modifier.testTag("feedback_type_$value"),
+                                    )
+                                }
                             }
                         }
                         OutlinedTextField(

@@ -142,7 +142,8 @@ private fun SubagentLine(agent: com.zcode.android.domain.model.SlashCatalogExtra
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp)
             .testTag("subagent_row_${agent.name}"),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

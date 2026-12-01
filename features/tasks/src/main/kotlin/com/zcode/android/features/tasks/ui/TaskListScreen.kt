@@ -351,6 +351,11 @@ fun TaskListScreen(
                                         fontWeight = if (state.sortBy == TasksUiState.SortBy.CREATED) FontWeight.Bold else FontWeight.Normal,
                                     )
                                 },
+                                leadingIcon = {
+                                    if (state.sortBy == TasksUiState.SortBy.CREATED) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                },
                                 onClick = {
                                     moreOpen = false
                                     onSortBy(TasksUiState.SortBy.CREATED)
@@ -363,6 +368,11 @@ fun TaskListScreen(
                                         stringResource(R.string.tasks_sort_updated),
                                         fontWeight = if (state.sortBy == TasksUiState.SortBy.UPDATED) FontWeight.Bold else FontWeight.Normal,
                                     )
+                                },
+                                leadingIcon = {
+                                    if (state.sortBy == TasksUiState.SortBy.UPDATED) {
+                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
                                 },
                                 onClick = {
                                     moreOpen = false
@@ -920,6 +930,12 @@ fun TaskListScreen(
     // ---- Phase 5A: the archived viewer (A3.8) ----
     if (showArchived) {
         ZCodeModalBottomSheet(onDismissRequest = { showArchived = false }, modifier = Modifier.testTag("archived_sheet")) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
             Text(
                 stringResource(R.string.archived_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -973,6 +989,7 @@ fun TaskListScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            }
         }
     }
     confirmDeleteArchived?.let { meta ->
@@ -996,6 +1013,12 @@ fun TaskListScreen(
     // ---- Phase 5A: move-to-group sheet (A3.9) ----
     moveFor?.let { task ->
         ZCodeModalBottomSheet(onDismissRequest = { moveFor = null }, modifier = Modifier.testTag("move_group_sheet")) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
             Text(
                 stringResource(R.string.group_move_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -1033,6 +1056,7 @@ fun TaskListScreen(
                     .testTag("move_group_new"),
             )
             Spacer(Modifier.height(12.dp))
+            }
         }
     }
     // ---- Phase 5A: group editor sheet (create / rename+recolor / delete) ----
@@ -1136,6 +1160,7 @@ internal fun CreateTaskSheet(
     var pickedModel by remember { androidx.compose.runtime.mutableStateOf<Pair<String, String>?>(null) }
     var pickedThought by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var pickingModel by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = pickingModel) { pickingModel = false }
     com.zcode.android.core.ui.components.ZCodeModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("create_task_sheet"),
@@ -1718,6 +1743,7 @@ private fun GroupEditorSheet(
     var title by remember(existing) { androidx.compose.runtime.mutableStateOf(existing?.title ?: "") }
     var color by remember(existing) { androidx.compose.runtime.mutableStateOf(existing?.color ?: com.zcode.android.domain.model.TaskGroupColor.GRAY) }
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("group_editor_sheet")) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         Text(
             stringResource(if (existing == null) R.string.group_create_title else R.string.group_edit_title),
             style = MaterialTheme.typography.titleMedium,
@@ -1782,6 +1808,7 @@ private fun GroupEditorSheet(
             }
         }
         Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
@@ -2064,6 +2091,7 @@ fun TaskRow(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 // N-BD-5: the provider chip rides the title row (the desktop's per-task
                 // model chip); the raw value, weight-decorated so it never squeezes the

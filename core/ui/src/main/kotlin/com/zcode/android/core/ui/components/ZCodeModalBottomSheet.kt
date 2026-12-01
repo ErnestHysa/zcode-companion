@@ -1,6 +1,10 @@
 package com.zcode.android.core.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +24,9 @@ import com.zcode.android.core.ui.theme.ZCodeRadius
  * [com.zcode.android.core.ui.theme.ZCodeElevation.sheet] as its tonal step (M3's
  * ModalBottomSheet exposes no shadow parameter; the token carries the elevation
  * intent wherever the API allows).
+ *
+ * F-VC58-D: applies `.navigationBarsPadding().imePadding()` centrally so every sheet
+ * across the app clears the system gesture bar and soft keyboard without boilerplate.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,6 +43,14 @@ fun ZCodeModalBottomSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         // L5-chips (Phase 6C): never zero — the sheet lifts by the token's tonal step.
         tonalElevation = com.zcode.android.core.ui.theme.ZCodeElevation.sheet,
-        content = content,
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                content = content,
+            )
+        },
     )
 }

@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -64,6 +67,12 @@ fun CommitSheet(
     var includeUnstaged by remember { mutableStateOf(false) }
     var andPush by remember { mutableStateOf(false) }
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier.testTag("commit_sheet")) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
         Text(
             stringResource(R.string.commit_title),
             style = MaterialTheme.typography.titleMedium,
@@ -92,11 +101,12 @@ fun CommitSheet(
             }
         }
         if (generating) {
-            Text(
-                stringResource(R.string.commit_generate_unavailable),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp).testTag("commit_generate_unavailable"),
+            // F-VC58-F: show a real progress bar while generating (never "not available" error copy).
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("commit_generating"),
             )
         }
         // N-BG-2 (vc52 Phase 11): a REFUSED generate renders the typed reason inline —
@@ -130,6 +140,7 @@ fun CommitSheet(
             ) { Text(stringResource(R.string.commit_send)) }
         }
         Spacer(Modifier.height(8.dp))
+        }
     }
 }
 
@@ -171,7 +182,7 @@ fun DiscardConfirm(
         modifier = modifier,
         title = { Text(stringResource(R.string.discard_title), color = MaterialTheme.colorScheme.error) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.discard_body, paths.size))
                 Spacer(Modifier.height(8.dp))
                 paths.take(5).forEach { p ->
@@ -212,6 +223,12 @@ fun BranchSheet(
 ) {
     var newName by remember { mutableStateOf("") }
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier.testTag("branch_sheet")) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
         Text(
             stringResource(R.string.branches_title),
             style = MaterialTheme.typography.titleMedium,
@@ -245,6 +262,7 @@ fun BranchSheet(
             modifier = Modifier.padding(horizontal = 16.dp).testTag("branch_create"),
         ) { Text(stringResource(R.string.branches_create)) }
         Spacer(Modifier.height(12.dp))
+        }
     }
 }
 

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -365,7 +367,12 @@ private fun WorkflowAmendSheet(
     onApply: (subagentModel: String?, maxConcurrency: Int?) -> Unit,
 ) {
     ZCodeModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("workflow_amend_sheet")) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+        ) {
             Text(stringResource(R.string.workflow_settings_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             var model by remember { mutableStateOf("") }

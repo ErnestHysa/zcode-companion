@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -142,10 +143,24 @@ fun FilesScreen(
     // C4 (Phase 3E): the browser is LIVE — a cheap poll fallback for the (absent)
     // file-watcher channel; a manual pull still works (H2.5).
     var refreshing by remember { mutableStateOf(false) }
+    // F-VC58-F: system Back closes open file preview -> pops folder stack -> exits FilesRoute.
+    androidx.activity.compose.BackHandler(enabled = viewer != null || stack.isNotEmpty()) {
+        if (viewer != null) {
+            viewer = null
+            textState = emptyList()
+            imageBytes = null
+            textError = null
+        } else if (stack.isNotEmpty()) {
+            scope.launch {
+                stack = stack.dropLast(1)
+                load(currentPath())
+            }
+        }
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(5_000)
-            if (root != null && !loading) load(currentPath())
+            if (root != null && viewer == null && !loading) load(currentPath())
         }
     }
 
@@ -358,9 +373,9 @@ fun FilesScreen(
                         Text(stringResource(com.zcode.android.core.ui.R.string.action_retry))
                     }
                 }
-            } else if (textLoading) {
+            } else if (textLoading && textState.isEmpty()) {
                 Text(stringResource(R.string.files_loading), style = MaterialTheme.typography.bodySmall)
-            }
+            } else {
             Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 // I3: scroll-end prefetch — near the last loaded line the next chunk
@@ -384,53 +399,65 @@ fun FilesScreen(
                         textLoading = false
                     }
                 }
-                LazyColumn(state = listState, modifier = Modifier.padding(6.dp).testTag("files_viewer_list")) {
-                    // Line numbers with the ABSOLUTE running count across slices.
-                    var runningLine = 0
-                    items(textState.size) { index ->
-                        val slice = textState[index]
-                        val lines = slice.content.split('\n')
-                        val firstLine = runningLine
-                        runningLine += lines.size
-                        for ((i, line) in lines.withIndex()) {
-                            // G78: long-press a line → the comment dialog (the desktop's
-                            // codeViewer.comment entry point). The clickable semantics
-                            // merge the row; the tag names the ABSOLUTE line.
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {},
-                                        onLongClick = { commentTarget = (viewer ?: currentPath()) to (firstLine + i + 1) },
+                // F-VC58-F: precompute cumulative starting line index per slice outside
+                // LazyColumn so recycling never corrupts line numbers, and place the
+                // oversize banner above LazyColumn in a Column (never overlapping line 1).
+                val sliceLines = remember(textState) { textState.map { it.content.split('\n') } }
+                val sliceStarts = remember(sliceLines) {
+                    val starts = IntArray(sliceLines.size)
+                    var acc = 0
+                    for (idx in sliceLines.indices) {
+                        starts[idx] = acc
+                        acc += sliceLines[idx].size
+                    }
+                    starts
+                }
+                Column(Modifier.fillMaxSize()) {
+                    if (oversize) {
+                        Text(
+                            stringResource(com.zcode.android.features.files.R.string.files_preview_cap),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).testTag("files_preview_cap"),
+                        )
+                    }
+                    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth().padding(6.dp).testTag("files_viewer_list")) {
+                        items(sliceLines.size) { index ->
+                            val lines = sliceLines[index]
+                            val firstLine = sliceStarts[index]
+                            for ((i, line) in lines.withIndex()) {
+                                // G78: long-press a line → the comment dialog (the desktop's
+                                // codeViewer.comment entry point). The clickable semantics
+                                // merge the row; the tag names the ABSOLUTE line.
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {},
+                                            onLongClick = { commentTarget = (viewer ?: currentPath()) to (firstLine + i + 1) },
+                                        )
+                                        .testTag("files_line_row_${firstLine + i}"),
+                                ) {
+                                    Text(
+                                        text = (firstLine + i + 1).toString(),
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .width(48.dp)
+                                            .testTag("files_line_no_${firstLine + i}"),
                                     )
-                                    .testTag("files_line_row_${firstLine + i}"),
-                            ) {
-                                Text(
-                                    text = (firstLine + i + 1).toString(),
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .width(48.dp)
-                                        .testTag("files_line_no_${firstLine + i}"),
-                                )
-                                Text(
-                                    text = line,
-                                    fontFamily = FontFamily.Monospace,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                                    Text(
+                                        text = line,
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (oversize) {
-                    Text(
-                        stringResource(com.zcode.android.features.files.R.string.files_preview_cap),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(8.dp).testTag("files_preview_cap"),
-                    )
-                }
+            }
             }
         }
     }
@@ -442,7 +469,7 @@ fun FilesScreen(
             onDismissRequest = { commentTarget = null },
             title = { Text(stringResource(R.string.files_line_comment_title, line)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         path,
                         style = MaterialTheme.typography.labelSmall,

@@ -107,29 +107,37 @@ fun GoalPanel(
             if (goal.status == "paused") {
                 onResumeGoal?.let { cb ->
                     val resumeA11y = stringResource(com.zcode.android.features.conversation.R.string.goal_resume_a11y)
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = resumeA11y,
-                        tint = MaterialTheme.colorScheme.primary,
+                    androidx.compose.material3.IconButton(
+                        onClick = cb,
                         modifier = Modifier
-                            .size(16.dp)
-                            .clickable { cb() }
+                            .size(32.dp)
                             .testTag("goal_resume"),
-                    )
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = resumeA11y,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                 }
             } else {
                 onPauseGoal?.let { cb ->
                     val pauseA11y = stringResource(com.zcode.android.features.conversation.R.string.goal_pause_a11y)
-                    Icon(
-                        Icons.Filled.Pause,
-                        contentDescription = pauseA11y,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    androidx.compose.material3.IconButton(
+                        onClick = cb,
                         modifier = Modifier
-                            .size(16.dp)
-                            .clickable { cb() }
+                            .size(32.dp)
                             .testTag("goal_pause"),
-                    )
+                    ) {
+                        Icon(
+                            Icons.Filled.Pause,
+                            contentDescription = pauseA11y,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                 }
             }

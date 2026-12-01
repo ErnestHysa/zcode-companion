@@ -73,7 +73,7 @@ fun StripBudget(
         } else {
             Modifier
         }
-        Box(Modifier.fillMaxWidth().then(scroller)) {
+        Column(Modifier.fillMaxWidth().then(scroller)) {
             for (strip in shown) strip()
         }
         if (!expanded && strips.size > budget) {

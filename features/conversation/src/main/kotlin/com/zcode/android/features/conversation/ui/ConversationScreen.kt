@@ -1371,6 +1371,8 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
                     .testTag("turnnav_sheet")
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
@@ -1386,9 +1388,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
                             navigatorOpen = false
                             followBottom = false
                             scope.launch {
-                                val headerItems =
-                                    (if (state.loadingOlder) 1 else 0) + (if (state.loadOlderError != null) 1 else 0)
-                                listState.scrollToItem(headerItems + query.entryIndex)
+                                // F-P35-A / F-VC58-F: loadingOlder/loadOlderError live in the
+                                // pinned strip above the LazyColumn — timeline items start at 0.
+                                listState.scrollToItem(query.entryIndex)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("turnnav_item_${i + 1}"),

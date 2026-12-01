@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Close
@@ -841,7 +842,12 @@ fun QueueStrip(
         var newText by remember(id) { mutableStateOf(text) }
         // B3-sheets: the queue item edit is a bottom sheet, not a dialog.
         ZCodeModalBottomSheet(onDismissRequest = { editing = null }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+            ) {
                 Text(stringResource(R.string.queue_edit_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1509,18 +1515,18 @@ fun ComposerBar(
                                 androidx.compose.material3.IconButton(
                                     onClick = { deliveryMenuOpen = true },
                                     modifier = Modifier
-                                        .size(32.dp)
+                                        .size(48.dp)
                                         .testTag("composer_delivery_menu"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Send,
+                                        imageVector = Icons.Filled.ArrowDropDown,
                                         contentDescription = stringResource(R.string.composer_delivery_desc),
                                         tint = if (deliveryOverride != null) {
                                             MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 androidx.compose.material3.DropdownMenu(
