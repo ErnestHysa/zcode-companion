@@ -1,8 +1,12 @@
 package com.zcode.android.core.ui.components
 
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -16,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.zcode.android.core.ui.R
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +45,10 @@ fun ZCodeTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** F-VC59-B: the subtitle carries live status (phase/task label) — a test tag + the
+     *  progress spinner preserve the ConnectionStatusLine grammar in the bar slot. */
+    subtitleTestTag: String? = null,
+    subtitleProgress: Boolean = false,
     onBack: (() -> Unit)? = null,
     backTestTag: String = "nav_back",
     titleTestTag: String? = null,
@@ -56,13 +65,27 @@ fun ZCodeTopBar(
                     modifier = if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier,
                 )
                 if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        modifier = if (subtitleTestTag != null) Modifier.testTag("${subtitleTestTag}_row") else Modifier,
+                    ) {
+                        if (subtitleProgress) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(10.dp),
+                                strokeWidth = 1.5.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (subtitleTestTag != null) Modifier.testTag(subtitleTestTag) else Modifier,
+                        )
+                    }
                 }
             }
         },
