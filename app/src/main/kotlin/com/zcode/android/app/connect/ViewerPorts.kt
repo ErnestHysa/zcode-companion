@@ -93,7 +93,7 @@ class DefaultAutomationsPort(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("automationsport.lists", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("automationsport.lists", formatHubException(e))
             AutomationsPort.Lists(null, null, e.message ?: "automations unavailable")
         }
     }

@@ -181,7 +181,7 @@ class DefaultTasksPort(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("tasksport.$tag", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("tasksport.$tag", formatHubException(e))
             null
         }
     }
@@ -194,7 +194,7 @@ class DefaultTasksPort(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("tasksport.$tag", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.warn("tasksport.$tag", formatHubException(e))
             null
         }
     }

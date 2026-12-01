@@ -106,10 +106,13 @@ fun AutomationsSection(
         lists = port.lists()
         loading = false
     }
-    // Connect-race: a cold launch composes this BEFORE hub.phase reaches CONNECTED, so a
-    // port-only key loads once into "no active workspace" and never recovers. Keying on
-    // `connected` re-runs the load on the flip (and cancels a stale in-flight one).
-    LaunchedEffect(port, connected) { load() }
+    // Connect-race + F-VC57-C: do NOT fire listAutomations/off-peak RPCs while the
+    // transport is disconnected/recovering (mirroring WorkflowsHub). Firing during
+    // RECOVERING injected seq=1 frames ahead of bridge.open and spammed closed channels.
+    LaunchedEffect(port, connected) {
+        if (!connected) return@LaunchedEffect
+        load()
+    }
 
     fun refresh() {
         scope.launch { load() }

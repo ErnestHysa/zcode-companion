@@ -757,6 +757,13 @@ class ConnectionHub(
 
     suspend fun refreshTasks(): Boolean {
         val activeId = activeEndpointIdRaw() ?: vault.loadMetadata()?.endpointId ?: return false
+        // F-VC57-I: never send bootstrap-request or project.readTree while the transport
+        // is disconnected/degraded/recovering (field: relay-9 DEGRADED ran applyBootstrap
+        // ×3 against a closed channel, silently failing project.readTree and writing tasks=0).
+        if (activeTransport().states.value != ConnectionStateMachine.ConnectionState.CONNECTED) {
+            log.debug("hub.bootstrapSkipped", "not connected (state=${activeTransport().states.value})")
+            return false
+        }
         // FIELD (2026-10-01, vc21 device log): connect() and the CONNECTED
         // transition both refreshed — TWO ~150 KB bootstrap round trips + two
         // 510-task Room rewrites per connect (log: bootstrapApplied ×2). The
@@ -917,13 +924,25 @@ class ConnectionHub(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.debug("hub.projectTreeFallback", "${e.javaClass.simpleName}: ${e.message?.take(100)}")
+            log.debug("hub.projectTreeFallback", formatHubException(e))
             if (bootstrap.tasks.isEmpty() && bootstrap.workspaces.isNotEmpty()) {
                 val fallbackTasks = fetchFallbackTasksFromTaskService(bootstrap.workspaces)
                 if (fallbackTasks.isNotEmpty()) {
                     source = "zcodeTask"
                     bootstrap.copy(tasks = fallbackTasks)
                 } else {
+                    // F-VC57-I: on Desktop 3.18.1, bootstrap-response omits `tasks[]`
+                    // completely. If `project.readTree` failed due to a TRANSPORT/TIMEOUT
+                    // loss (NOT a server-spoke "Method not found" / TASK rejection) and
+                    // the fallback also got nothing, rethrow so refreshTasks() retries
+                    // instead of silently returning ok=true with tasks=0!
+                    val tf = e as? TransportFailure
+                    val isTransientWireFailure = tf != null && (
+                        tf.error.category == com.zcode.android.core.common.error.ErrorCategory.TRANSPORT ||
+                            tf.error.category == com.zcode.android.core.common.error.ErrorCategory.TIMEOUT ||
+                            tf.error.category == com.zcode.android.core.common.error.ErrorCategory.NETWORK
+                        )
+                    if (isTransientWireFailure) throw tf
                     bootstrap
                 }
             } else {
@@ -2103,6 +2122,12 @@ internal fun repairSuggested(
         error?.developerDiagnostic?.contains("desktop-disconnected") == true &&
         sealedAtMs != null &&
         (nowMs - sealedAtMs) > PAIRING_STALE_MS_TOP
+}
+
+/** F-VC57-G: readable log string even under R8 minification (never `jl5: ...`). */
+internal fun formatHubException(e: Throwable, maxLen: Int = 120): String = when (e) {
+    is TransportFailure -> "TransportFailure(${e.error.category}): ${e.error.developerDiagnostic.take(maxLen)}"
+    else -> "${e.javaClass.simpleName}: ${e.message?.take(maxLen) ?: "no message"}"
 }
 
 /** Total §14.4.1 → UI mirror mapping (unit-tested: no state invented or dropped). */

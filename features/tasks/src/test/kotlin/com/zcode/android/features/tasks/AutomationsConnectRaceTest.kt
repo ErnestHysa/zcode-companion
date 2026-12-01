@@ -15,14 +15,13 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * Connect-race (found LIVE on the rig, whole-campaign verification 2026-10-21):
- * the section loaded ONCE at composition — on a cold launch that is BEFORE the
- * transport reaches CONNECTED, so `lists()` returned "no active workspace"
- * (bootstrap not yet landed) and the generic fault line rendered forever, with
- * zero re-attempts after `hub.phase → CONNECTED` (logcat: both pre-connect
- * attempts at 18:06:42, CONNECTED at 18:06:44, no further load). The load must
- * re-run when the connection reaches CONNECTED — the F3-LOAD class, on the
- * Automations surface.
+ * Connect-race (found LIVE on the rig, whole-campaign verification 2026-10-21;
+ * tightened in F-VC57-C, 2026-11-30):
+ * the section must NOT fire `lists()` while `connected == false` (on reconnects,
+ * `activeWorkspaceTarget` is already populated, so pre-connect calls fired real
+ * `listAutomations` RPCs ahead of `bridge.open` — stealing seq=1 and spamming
+ * closed channels, mirroring `WorkflowsHub`'s `if (!connected) return@LaunchedEffect`
+ * gate). Once `connected` flips to `true`, `lists()` runs and renders the real state.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [30])
@@ -31,12 +30,12 @@ class AutomationsConnectRaceTest {
     @get:Rule
     val rule = createComposeRule()
 
-    /** Call 1 answers the pre-connect race (no workspace yet); later calls succeed. */
-    private class ConnectRacingPort : AutomationsPort {
+    /** Call 1 can simulate a transient fault; later calls succeed. */
+    private class ConnectRacingPort(private val failFirstCall: Boolean = false) : AutomationsPort {
         var calls = 0
         override suspend fun lists(): AutomationsPort.Lists {
             calls += 1
-            return if (calls == 1) {
+            return if (failFirstCall && calls == 1) {
                 AutomationsPort.Lists(null, null, "no active workspace")
             } else {
                 AutomationsPort.Lists(emptyList(), null, null)
@@ -51,27 +50,36 @@ class AutomationsConnectRaceTest {
     }
 
     @Test
-    fun `a failed pre-connect load is retried when the connection reaches CONNECTED`() {
-        val port = ConnectRacingPort()
+    fun `load waits for CONNECTED and recovers after a transient post-connect error on reconnect`() {
+        val port = ConnectRacingPort(failFirstCall = true)
         val connected = mutableStateOf(false)
         rule.setContent { ZCodeTheme { AutomationsSection(port = port, connected = connected.value) } }
         rule.waitForIdle()
-        // The pre-connect race rendered the fault line (calls == 1, no retry yet).
+        // F-VC57-C: disconnected composition makes zero RPCs and flashes no error.
+        org.junit.Assert.assertEquals(0, port.calls)
+        rule.onAllNodesWithTag("automations_error").assertCountEquals(0)
+
+        connected.value = true // hub.phase → CONNECTED (call 1 fails transiently)
+        rule.waitForIdle()
+        org.junit.Assert.assertEquals(1, port.calls)
         rule.onNodeWithTag("automations_error").assertExists()
 
-        connected.value = true // hub.phase → CONNECTED
+        connected.value = false // drop → still zero disconnected calls
         rule.waitForIdle()
+        org.junit.Assert.assertEquals(1, port.calls)
 
-        // The re-load lands: the fault line is replaced by the real (empty) state.
+        connected.value = true // reconnect → retries and renders real empty state
+        rule.waitForIdle()
+        org.junit.Assert.assertEquals(2, port.calls)
         rule.onAllNodesWithTag("automations_error").assertCountEquals(0)
         rule.onNodeWithTag("automations_empty").assertExists()
     }
 
     @Test
-    fun `the load still fires exactly once when the connection never flips`() {
+    fun `no load fires while the connection stays disconnected`() {
         val port = ConnectRacingPort()
         rule.setContent { ZCodeTheme { AutomationsSection(port = port, connected = false) } }
         rule.waitForIdle()
-        org.junit.Assert.assertEquals(1, port.calls)
+        org.junit.Assert.assertEquals(0, port.calls)
     }
 }
