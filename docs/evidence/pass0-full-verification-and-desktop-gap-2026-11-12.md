@@ -14338,3 +14338,44 @@ After updating in-app to `1.4.4 (vc58)` on Samsung SM-S918B (API 37), Ernest con
 ## V.4 — disposition
 
 Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published (awaiting Ernest's explicit instruction).
+
+---
+
+# Part W — vc59 field round (2026-12-01, S23 Ultra `1.4.5 vc59` → `1.4.6 vc60`)
+
+## W.1 — user report & root-cause verification (`zcode-diagnostics-1796153758621.txt` + Desktop `app.asar`)
+
+After updating to `1.4.5 (vc59)` (all vc58 items working), Ernest reported:
+1. **Photo attachments show "couldn't load, retry" forever** — the agent answered correctly about the photo (so the upload was fine) and macOS showed the photo, but the phone's in-chat preview never rendered. Diagnostics receipts: `conversationAttachmentReadV4 channel error: [{"expected":"object","code":"invalid_type","path":["target"]}]` ×10.
+2. **The chat top area truncates the status to "con…"** — the top bar is full and the status stops mid-word.
+3. **General premium/polish pass** — elevate perceived quality without cutting features.
+
+Root causes (Desktop `app.asar` byte-verified):
+1. **`F-VC59-A`**: `conversationAttachmentReadV4` (`J2`) and `conversationAttachmentStatV4` (`X2`) are `.strict()` schemas REQUIRING `target {rowId ≥ 0 int, entityId min(1)}` AND `attachmentIndex ≥ 0 int`. The phone sent NEITHER on the G16 preview-quality path (and `attachmentReadV4`'s `q2` superRefine requires target+attachmentIndex TOGETHER). The upload path was unaffected (begin/chunk/commit don't take target), which is exactly why the agent saw the photo while the chip couldn't load it. `attachmentPreviewSourceV4` short-circuits `{kind:"chunked"}` for mobile clients BEFORE parsing, so the gate leg always "passed" and the phone always took the failing quality path.
+2. **`F-VC59-B`**: the session bar split its row between the status line and the config chip (≤200dp) + Context chip + Find button — the status got ~20dp and "Connected" ellipsized to "con…".
+3. **`F-VC59-C`**: Desktop 3.18.1 has NO `git-checkpoint` channel (`Method not found: listCheckpoints`) — the Git screen rendered a checkpoints card whose Create could only ever fail there.
+
+## W.2 — fixes landed (3 code commits + 1 release/evidence commit on `main`)
+
+| Commit | ID | Summary |
+| --- | --- | --- |
+| `d0bda95c` | **F-VC59-A** | `attachmentIndex` stamped on `AttachmentMeta`; required target params on `conversationAttachmentRead/Stat` + pair emission on `attachmentRead`/`attachmentPreviewSource`; row identity (rowId + entityId) threaded from `TimelineRow` through `loadAttachment`/`onOpenAttachmentExternally` to `Ports.fetchAttachmentPreview` → G16 quality path (§23.2 first-chunk fallback only for untargetable rows); MockZCode strict J2/X2 enforcement with the exact Zod fault; pins `Pass0Vc59AttachmentTargetTest` + updated `AttachmentPreviewQualityWireTest` + `TimelineCallbackWiringTest` loader-identity pin |
+| `9b22bf09` | **F-VC59-B** | Status moved to the top-bar subtitle (`ZCodeTopBar` + `subtitleTestTag`/`subtitleProgress` preserving the dot/spinner grammar); session bar chips-only (~44dp); pin `Pass0Vc59StatusBarTest` (full "Connected · Running" beside the worst config echo, spinner while connecting, bar ≤64dp, chip two-way toggle) |
+| `6265a711` | **F-VC59-C** | `GitPort.checkpointsSupported()` probe; the checkpoints card hides on unsupported hosts (3.18.1); pin in `CheckpointsCardUiTest` |
+| *(this commit)* | **Release 1.4.6 / vc60** | `versionCode = 60` / `versionName = "1.4.6"` + Part W evidence |
+
+## W.3 — verification receipts
+
+- **Full 17-module unit gate**: **2,813 testcases / 633 XMLs / 0 compile errors / 0 errors / all `Pass0Vc59*` pins green**. Pool failures name-diffed: `U4` + `RowActionsRouting` stale-retry are the 2 documented pre-existing; `S13` + `F-P8-B` both GREEN in isolation (3 consecutive `--rerun-tasks` runs for F-P8-B) — pool-load flakes in the documented mock-connection race family, not regressions.
+- **Lint**: `:app:lintVitalRelease` = **0 errors, 0 warnings**.
+- **Signed release APK (vc60 / 1.4.6)**: `app/build/outputs/apk/release/app-release.apk` — 6,436,646 B, SHA-256 `6b261cc8b6a6d943037416003634de34eaec794ce7c06d2c6c36e6b38c5c3ede`, prod cert `731eec01…`, `versionCode='60' versionName='1.4.6'`.
+- **Live TLS release-rig E2E on Android 16 (`zcode-a16`)**: fresh `pm clear` + signed vc60 APK + hosts/CA mount (PID 1 + zygote) + DNAT 443 → proxy :18443 → strict Desktop 3.18.1 MockZCode:
+  1. V2 pairing link → sign-in (OAuth `MOCK_V2_AUTO_APPROVE_OAUTH`) → device picker (MockBook Online) → reduced-security consent → onboarding → Tasks with PokemonFAN + tasks alive.
+  2. Composer attach → Photo picker → upload completed on the wire (`attachmentBeginV4` → `Chunk` → `Commit`) and `sendConversationCommandV4` delivered.
+  3. Conversation top bar renders the FULL status ("Connected · Running" — the F-VC59-B receipt; idle tasks render bare "Connected", which is their complete label), and the F-VC58-A live "Thinking…" indicator is visible while a turn runs.
+  4. Tasks screen: workspace edit pencils present (vc59 regression holds), status "Connected" in full.
+  - Note: the row-chip thumbnail live leg is limited by mock fidelity (MockZCode's synthetic reply rows do not model `attachments` arrays, so the chip has no wire target to load in the rig) — the exact failing scenario (persisted rows WITH attachments) is the strict-schema round trip covered by `Pass0Vc59AttachmentTargetTest` over the real transport.
+
+## W.4 — disposition
+
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published (awaiting Ernest's explicit instruction).
