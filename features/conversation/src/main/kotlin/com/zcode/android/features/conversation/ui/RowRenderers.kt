@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -2197,8 +2197,8 @@ fun AttachmentViewerDialog(
                 onClick = onDismiss,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(top = 12.dp, end = 12.dp)
+                    .safeDrawingPadding()
+                    .padding(top = 8.dp, end = 12.dp)
                     .testTag("attachment_viewer_close"),
             ) {
                 Text(stringResource(R.string.attachment_viewer_close), color = androidx.compose.ui.graphics.Color.White)

@@ -1515,7 +1515,7 @@ fun ComposerBar(
                                 androidx.compose.material3.IconButton(
                                     onClick = { deliveryMenuOpen = true },
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(44.dp)
                                         .testTag("composer_delivery_menu"),
                                 ) {
                                     Icon(

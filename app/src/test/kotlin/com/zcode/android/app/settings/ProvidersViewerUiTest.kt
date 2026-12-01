@@ -64,7 +64,7 @@ class ProvidersViewerUiTest {
         rule.onAllNodesWithTag("provider_badge_anthropic", useUnmergedTree = true).assertCountEquals(0)
         // model rows with id + label + per-model badge
         rule.onNodeWithTag("provider_model_zai_glm-5.1").assertExists()
-        rule.onNodeWithTag("provider_model_badge_zai_glm-5.1").assertExists()
+        rule.onNodeWithTag("provider_model_badge_zai_glm-5.1", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("GLM-5.1").assertIsDisplayed()
         rule.onNodeWithText("glm-4.7").assertIsDisplayed()
     }

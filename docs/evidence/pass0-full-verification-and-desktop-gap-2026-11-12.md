@@ -14295,4 +14295,46 @@ Cross-referencing the attached phone diagnostics (`/Users/ernest/Downloads/zcode
 
 ## U.4 — disposition
 
-Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published yet (awaiting Ernest's explicit instruction).
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; subsequently published as `v1.4.4-vc58` on Ernest's explicit word.
+
+---
+
+# Part V — vc58 field round (2026-12-01, S23 Ultra `1.4.4 vc58` → `1.4.5 vc59`)
+
+## V.1 — user report & root-cause verification (`zcode-diagnostics-1796127633006.txt` + Desktop `db.sqlite` / `tasks-index.sqlite` / `app.asar`)
+
+After updating in-app to `1.4.4 (vc58)` on Samsung SM-S918B (API 37), Ernest confirmed connection, workspace loading, and interaction all work cleanly, and reported 6 follow-up issues/requests for deep root-cause remediation:
+
+1. **`F-VC58-A` — Thinking block missing while running & empty after completion**: Inspecting `sess_6065a013` (`"reply with the date today "`) in `~/.zcode/cli/db/db.sqlite` proved the model emitted an encrypted/signature-only reasoning part (`"text": ""`, 22.3 s). Desktop 3.18.1's `v_t` suppresses `e.kind === "reasoning" && e.text.trim().length === 0`, while Android still rendered an empty `"THINKING …"` block; additionally, Android did not show an in-timeline `"Thinking…"` slot while running before first stream, did not merge `state.streaming[row.rowId]` into `ReasoningRow`, truncated expanded reasoning at 12 lines (`maxLines = 12`), dropped `durationMs`, lacked selection/copy, failed closed on absent `text`, and dropped `row.delta` `path` before Room persistence.
+2. **`F-VC58-B` — Edit pencil + color picker only on 2–3 workspaces**: Inspecting `~/.zcode/v2/tasks-index.sqlite` proved those 2–3 rows were legacy Desktop auto-bootstrapped `task_groups` (`workspace-group-*` for `pragma`, `clipboard-manager-ios`, `clipboard-manager-all-in-one`) duplicating their parent workspace's name, while `WorkspaceHeader` itself had no edit control, `WorkspaceManagerSheet` only offered local-only rename without color, and `workspaceAliases`/`workspaceOrder` were ignored in `ReadyBody`, `TaskRow`, `CreateTaskSheet`, `AutomationsSection`, and `Files`/`Git`/`Terminal` routes.
+3. **`F-VC58-C` — "Couldn't load earlier messages" (`project.session-lineage-invalid`) & reconnect failures**: Desktop 3.18.1 (`Et(readSessionDirectories)`) rejects any session-scoped RPC whose `workspacePath` does not match the session's true workspace. Across the codebase, **20+ session-scoped RPCs** — `conversationRowsRangeV4`, `conversationWorkflowRunsV4`, `conversationPlansV4`, `backgroundBashOutputV4`, `conversationFileChangesV4`, `setThoughtLevel`, attachments, `getTaskTokenUsage`, `getTaskSnapshotToolCallsSlice`, `searchWorkspaceFiles`, `fetchSlashExtras`, AND reconnect `subscribeConversationV4` (because `RelayTransport`/`DirectTransport` did not copy `subscriptionWorkspaces`/`topicWorkspaces` across `ChannelV4Plane` rotation and omitted per-workspace scoped listens) — sent the initial bridge workspace instead of the task's workspace.
+4. **`F-VC58-D` — Unscrollable Memory preview & full-app modal/sheet/dialog scroll audit**: `MemoryViewerScreen`'s `memory_file_sheet` wrapped full file content in a plain non-scrollable `Column` with no `verticalScroll` or `navigationBarsPadding()`. Auditing every sheet/dialog turned up 15+ additional overflowing modals/sheets/dialogs plus missing central `.navigationBarsPadding().imePadding()` in `ZCodeModalBottomSheet` and missing zoom in `AttachmentViewerDialog`.
+5. **`F-VC58-E` — Background Live Connection ON by default**: `LiveConnectionService` was unpersisted and never auto-started from foreground entry, forcing 15–20 s reconnects after brief app switches.
+6. **`F-VC58-F` — App-wide UI/UX bugs & consistency polish**: Fixed `StripBudget` (`Box` → `Column`), `AgentProse` + `ArtifactPreviewCard` overlap (`Column`), unreachable `AutomationEditorDialog` model picker (moved inline inside dialog), dead taps in `SubagentsViewerScreen`/`ProvidersViewerScreen`, `CommitSheet` displaying "not available" while generating, `cua_permission_card` overlapping top chrome, `FilesScreen` `else` branch + oversize banner `Column` + precomputed line numbers + `viewer == null` poll gate + `BackHandler`, `GitScreen` stale `"read-only"` badge + broken unavailable Retry, `UsageScreen` pull-to-refresh await, `AutomationsSection` Off-Peak `"New"` hidden when empty, `turnnav_sheet` stale `headerItems` offset, `TaskListScreen` Search moved to top bar (clearing floating FAB occlusion over workspace pencils), `SettingsScreen` core phone preferences hoisted above Desktop Inspector, and `ComposerBar` distinct delivery dropdown icon.
+
+## V.2 — fixes landed (5 code commits + 1 release/evidence commit on `main`)
+
+| Commit | ID | Summary |
+| --- | --- | --- |
+| `a22d78e8` | **F-VC58-C** | Session/workspace routing across `V4Plane`, `RelayTransport`, `DirectTransport`, `ConversationGateway`, `AgentFacadeClient`, `Phase9Tools`, `ConnectionHub`, `Ports`, `ViewerPorts`, `ZCodeApp`; `copySubscriptionsFrom` + concurrent recovery + per-topic TASK isolation; strict `MockZCode` `sessionWorkspaceByTaskId` lineage enforcement + `Pass0Vc58SessionWorkspaceRoutingTest` |
+| `b662ad43` | **F-VC58-A** | `ReasoningRow` live streaming merge, empty settled block suppression (Desktop `v_t` parity), in-timeline live `"Thinking…"` slot, `"Thought · <duration>"`, full expansion + `SelectionContainer` + Copy (also on `MonospaceDetail`), `AgentProse` + `ArtifactPreviewCard` `Column`, tolerant `Reasoning` text decode, path-aware `appendTextToJson` + `Pass0Vc58ThinkingBlockTest` |
+| `d255658f` | **F-VC58-B** | `workspace_colors` (proto 30) & `live_connection_enabled` (proto 31), Desktop `project.saveProject({ id, name })` sync, consistent color dot + pencil edit button on EVERY `WorkspaceHeader` → `WorkspaceEditorSheet`, deduplicated legacy `workspace-group-*` headers, two-page `ZCodeModalBottomSheet` `WorkspaceManagerSheet`, alias/color/order propagation across Tasks/CreateTask/Files/Git/Terminal, Search moved to Tasks top bar + `Pass0Vc58WorkspaceEditParityTest` |
+| `55800aae` | **F-VC58-E** | Persisted default-ON `liveConnectionEnabled`, foreground-only `ensureLiveConnectionIfEnabled(fromForeground = true)` in `MainActivity.onStart` & `Routes.TASKS`, shade/Settings opt-out persistence, unpair stop + `Pass0Vc58LiveConnectionDefaultOnTest` |
+| `acab2954` | **F-VC58-D/F** | Scrollable `MemoryViewerScreen` preview + Copy/Close/Selection, centralized `ZCodeModalBottomSheet` `.navigationBarsPadding().imePadding()`, `verticalScroll` on all 15+ overflowing sheets/dialogs, `AttachmentViewerDialog` pinch-zoom, and full P0–P3 UI/UX bug/polish sweep + `Pass0Vc58MemoryAndViewersTest` |
+| *(this commit)* | **Release 1.4.5 / vc59** | Final 4 full-suite regression tweaks (`HeaderDisciplineTest` safeDrawingPadding/BottomCenter, `ProvidersViewerUiTest`/`SubagentsViewerUiTest` unmerged child badges, `WriteComponents` 44dp landscape budget), `versionCode = 59` / `versionName = "1.4.5"`, and Part V evidence |
+
+## V.3 — verification receipts
+
+- **Full 17-module unit gate**: **2,808 testcases / 631 XMLs / 0 compile errors / 0 errors / all new `Pass0Vc58*` pins ALL GREEN / 0 regressions** (4 full-suite UI/contract catches fixed and re-verified green; only the 3 documented pre-existing full-pool failures remain).
+- **Lint**: `:app:lintVitalRelease` = **0 errors, 0 warnings**.
+- **Signed release APK (vc59 / 1.4.5)**: `app/build/outputs/apk/release/app-release.apk` — 6,436,646 B, SHA-256 `023def2adb8bd0b67c3512bbc31478fec5909fd60760a8f1c559206a10fc6cc1`, production signing cert `731eec01844cda2847aa597c2759222731952717756b93868c68fe91f544c8d2`, `aapt2` `versionCode='59' versionName='1.4.5'`.
+- **Live TLS release-rig E2E on Android 16 (`zcode-a16`)**: installed the signed `1.4.5 (vc59)` release APK against strict Desktop 3.18.1 `MockZCode` (`MOCK_STRICT_DESKTOP_3181=1 MOCK_STALE_BRIDGE_INVALIDATION=stale-vc59-bridge MOCK_ROWS_TOTAL=80 MOCK_ROWS_WINDOW=20 MOCK_MEMORY=1`) over TLS (`https://zcode.z.ai` → iptables 443→18443 proxy):
+  1. V2 pair + OAuth → `PokemonFAN` + `android-native` loaded cleanly via `project.readTree`.
+  2. **`LiveConnectionService` auto-started foreground (`isForeground=true`)** automatically on launch, and `settings_live_connection` switch checked `true` by default.
+  3. **Both workspaces rendered `workspace_edit_*` pencil buttons** → tapped pencil → opened `WorkspaceEditorSheet` with name + all 8 colors → selected Purple + Save → color dot appeared on `WorkspaceHeader` + `MOCK: project saveProject args={"id":"55fce75f-33e2-4ae1-83ac-5a22ec3ddb12","name":"PokemonFAN"}` confirmed on wire.
+  4. Opened `task_row_synth-task-1` (non-default `android-native` workspace) → tapped `conversation_load_older_strip` → `MOCK: v4call conversationRowsRangeV4 (id=23)` succeeded with zero error banner.
+  5. Opened Settings (`Appearance` immediately visible at top) → scrolled to Memory → opened `MEMORY.md` → `memory_file_sheet` opened with `Copy` (`Copy` → `Copied`) and scrollable body container.
+
+## V.4 — disposition
+
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published (awaiting Ernest's explicit instruction).

@@ -50,7 +50,7 @@ class SubagentsViewerUiTest {
         // the DISABLED agent the slash panel filters out stays visible here
         rule.onNodeWithText("docs-writer").assertIsDisplayed()
         // scope badges
-        rule.onNodeWithTag("subagent_scope_docs-writer").assertExists()
+        rule.onNodeWithTag("subagent_scope_docs-writer", useUnmergedTree = true).assertExists()
         // state badges: one per agent (assert the count, not the text — two "On" labels merge)
         rule.onAllNodesWithTag("subagent_state_badge_Explore", useUnmergedTree = true).assertCountEquals(1)
         rule.onAllNodesWithTag("subagent_state_badge_docs-writer", useUnmergedTree = true).assertCountEquals(1)
