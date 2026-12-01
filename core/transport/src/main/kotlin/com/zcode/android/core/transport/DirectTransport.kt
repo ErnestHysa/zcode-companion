@@ -920,6 +920,9 @@ class DirectTransport(
     override suspend fun projectSave(name: String, roots: List<String>, primaryRoot: String?): JsonObject =
         plane.projectSave(name, roots, primaryRoot)
 
+    override suspend fun projectRename(projectId: String, name: String): JsonObject =
+        plane.projectRename(projectId, name)
+
     override suspend fun memoryListProjectMemories(): JsonObject =
         plane.memoryListProjectMemories()
 

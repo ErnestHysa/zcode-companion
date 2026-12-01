@@ -5977,37 +5977,57 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
                 }
             }
             "saveProject" -> {
-                val projName = arg?.strOrNull("name") ?: arg?.strOrNull("defaultName") ?: "Untitled"
+                val existingId = arg?.strOrNull("id")
+                val existingProject = existingId?.let { eid ->
+                    (script.projectTree?.get("projects") as? JsonArray)
+                        ?.mapNotNull { it as? JsonObject }
+                        ?.firstOrNull { it.strOrNull("id") == eid }
+                }
+                val projName = arg?.strOrNull("name") ?: arg?.strOrNull("defaultName")
+                    ?: existingProject?.strOrNull("name") ?: "Untitled"
                 val rootsArr = (arg?.get("roots") as? JsonArray)
                     ?.mapNotNull { (it as? JsonPrimitive)?.content }
                     .orEmpty()
+                val existingRootsJson = existingProject?.get("roots") as? JsonArray
                 val primary = arg?.strOrNull("primaryRoot") ?: rootsArr.firstOrNull()
-                val projId = arg?.strOrNull("id") ?: "proj-mock-${createdCount.incrementAndGet()}"
+                val projId = existingId ?: "proj-mock-${createdCount.incrementAndGet()}"
                 val saved = buildJsonObject {
                     put("id", JsonPrimitive(projId))
                     put("hostId", JsonPrimitive("local"))
                     put("name", JsonPrimitive(projName))
-                    put("position", JsonPrimitive(script.savedProjects.size))
+                    put("position", existingProject?.get("position") ?: JsonPrimitive(script.savedProjects.size))
                     put("deleted", JsonPrimitive(false))
                     put(
                         "roots",
-                        JsonArray(
-                            rootsArr.mapIndexed { idx, rp ->
-                                buildJsonObject {
-                                    put("rootPath", JsonPrimitive(rp))
-                                    put("position", JsonPrimitive(idx))
-                                    put("isPrimary", JsonPrimitive(rp == primary))
-                                }
-                            },
-                        ),
+                        if (rootsArr.isNotEmpty() || existingRootsJson == null) {
+                            JsonArray(
+                                rootsArr.mapIndexed { idx, rp ->
+                                    buildJsonObject {
+                                        put("rootPath", JsonPrimitive(rp))
+                                        put("position", JsonPrimitive(idx))
+                                        put("isPrimary", JsonPrimitive(rp == primary))
+                                    }
+                                },
+                            )
+                        } else {
+                            existingRootsJson
+                        },
                     )
                 }
                 script.savedProjects.add(saved)
                 script.projectTree?.let { current ->
                     val existingProjects = (current["projects"] as? JsonArray)?.toList().orEmpty()
                     val existingTasks = current["tasks"] as? JsonArray ?: JsonArray(emptyList())
+                    val updatedProjects = if (existingProject != null) {
+                        existingProjects.map { el ->
+                            val o = el as? JsonObject
+                            if (o?.strOrNull("id") == projId) saved else el
+                        }
+                    } else {
+                        existingProjects + saved
+                    }
                     script.projectTree = buildJsonObject {
-                        put("projects", JsonArray(existingProjects + saved))
+                        put("projects", JsonArray(updatedProjects))
                         put("tasks", existingTasks)
                     }
                 }

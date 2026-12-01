@@ -60,4 +60,6 @@ message AppPreferencesProto {
   optional string whats_new_notes = 27; // G43-P24
   optional bool whats_new_shown = 28; // G43-P24: the one-time sheet consumed (default true = nothing pending)
   optional bool terminal_input_opt_in = 29; // ADR-022 gate 3: the credential-confirmed terminal input opt-in (default OFF)
+  map<string, string> workspace_colors = 30; // F-VC58-B: per-workspace accent color wire string (gray|red|orange|yellow|green|blue|purple)
+  optional bool live_connection_enabled = 31; // F-VC58-E: background live-connection FGS default ON (absent = true)
 }

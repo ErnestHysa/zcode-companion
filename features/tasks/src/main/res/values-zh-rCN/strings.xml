@@ -247,4 +247,9 @@
     <string name="tasks_sort_updated">按更新时间排序</string>
     <string name="tasks_collapse_all">折叠全部工作区</string>
     <string name="tasks_expand_all">展开全部工作区</string>
+    <string name="workspace_edit_title">编辑工作区</string>
+    <string name="workspace_edit_desc">编辑工作区名称和颜色</string>
+    <string name="workspace_name_hint">工作区名称</string>
+    <string name="workspace_color_default">默认</string>
+    <string name="workspace_edit_sync_hint">已连接时名称会同步至桌面端，颜色保存在本机。</string>
 </resources>

@@ -123,6 +123,9 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<AppPreferencesP
         terminalInputOptIn = if (hasTerminalInputOptIn()) terminalInputOptIn else false,
         selectedEndpointId = if (hasSelectedEndpointId()) selectedEndpointId else null,
         liveConnectionTimeoutMinutes = if (hasLiveConnectionTimeoutMinutes()) liveConnectionTimeoutMinutes else 30,
+        // F-VC58-E: additive-first — unset optional field defaults ON so both fresh installs
+        // and users upgrading from vc58 keep the connection alive when switching apps.
+        liveConnectionEnabled = if (hasLiveConnectionEnabled()) liveConnectionEnabled else true,
         // Phase 4F (H1.4-phase1): additive-first — unset → the pre-Phase-4F behavior.
         themeMode = when (themeMode) {
             "LIGHT" -> com.zcode.android.domain.model.AppPreferences.ThemeMode.LIGHT
@@ -142,9 +145,10 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<AppPreferencesP
         interfaceMode = com.zcode.android.domain.model.AppPreferences.InterfaceMode.fromWire(
             if (hasInterfaceMode()) interfaceMode else null,
         ),
-        // G41 (vc51): additive-first — empty map/list → the wire order, no aliases.
+        // G41 (vc51) + F-VC58-B: additive-first — empty map/list → the wire order, no aliases/colors.
         workspaceOrder = workspaceOrderList.toList(),
         workspaceAliases = workspaceAliasesMap,
+        workspaceColors = workspaceColorsMap,
         selectedWorkspaceKey = if (hasSelectedWorkspaceKey()) selectedWorkspaceKey else null,
         // G37/G38/G39 (vc51): additive-first — absent fields keep the historical defaults.
         appLocale = com.zcode.android.domain.model.AppPreferences.AppLocale.fromWire(
@@ -172,7 +176,9 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<AppPreferencesP
         val mode = interfaceMode
         val wsOrder = workspaceOrder
         val wsAliases = workspaceAliases
+        val wsColors = workspaceColors
         val wsSelected = selectedWorkspaceKey
+        val liveEnabled = liveConnectionEnabled
         val locale = appLocale
         val scale = fontScale
         val archiveDays = taskAutoArchiveDays
@@ -185,6 +191,7 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<AppPreferencesP
         val wnShown = whatsNewShown
         return AppPreferencesProto.newBuilder()
             .setLiveConnectionTimeoutMinutes(liveConnectionTimeoutMinutes)
+            .setLiveConnectionEnabled(liveEnabled)
             .setSchemaVersion(EndpointRepositoryImpl.SCHEMA_VERSION)
             .setNotificationContentLevel(notificationContentLevel.name)
             .setScreenshotProtection(screenshotProtection)
@@ -218,6 +225,7 @@ class PreferencesRepositoryImpl(private val dataStore: DataStore<AppPreferencesP
             .apply {
                 wsOrder.forEach { addWorkspaceOrder(it) }
                 wsAliases.forEach { (k, v) -> putWorkspaceAliases(k, v) }
+                wsColors.forEach { (k, v) -> putWorkspaceColors(k, v) }
                 wsSelected?.let { setSelectedWorkspaceKey(it) }
             }
             .build()

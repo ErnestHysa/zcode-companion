@@ -2,12 +2,15 @@ package com.zcode.android.app.nav
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -822,13 +825,23 @@ private fun TasksRoute(
         onSearchShowMore = vm::searchShowMore,
         onConsumeActionNotice = vm::consumeActionNotice,
         collapseStore = collapseStore,
-        // G41 (vc51): the workspace manager over RECEIVED workspaces (persisted).
+        // G41 (vc51) + F-VC58-B: workspace manager (order, Desktop-synced rename, colors, focus sync).
         selectedWorkspaceKeyExternal = prefs.selectedWorkspaceKey,
-        onWorkspaceSelected = workspacePrefs::select,
+        onWorkspaceSelected = { key ->
+            workspacePrefs.select(key)
+            container.hub.focusWorkspace(key)
+        },
         onWorkspacesReordered = workspacePrefs::reorder,
-        onWorkspaceRenamed = workspacePrefs::rename,
+        onWorkspaceRenamed = { key, alias ->
+            workspacePrefs.rename(key, alias)
+            if (!alias.isNullOrBlank()) {
+                container.stores.appScope.launch { container.hub.renameWorkspaceProject(key, alias) }
+            }
+        },
+        onWorkspaceRecolored = workspacePrefs::recolor,
         workspaceOrder = prefs.workspaceOrder,
         workspaceAliases = prefs.workspaceAliases,
+        workspaceColors = prefs.workspaceColors,
         // F-34-E: the persistent off-state row while Android blocks the app's notifications.
         notificationsBanner = if (notificationsEnabled) null else {
             { com.zcode.android.app.notifications.NotificationsOffRow() }
@@ -1363,6 +1376,21 @@ private fun ConversationRoute(
 }
 
 @Composable
+private fun activeWorkspaceSubtitle(container: AppContainer): String? {
+    val prefs by container.stores.preferencesRepository.observe().collectAsState(
+        initial = com.zcode.android.domain.model.AppPreferences(),
+    )
+    val workspaces by container.hub.workspaces.collectAsState()
+    val target = container.hub.activeWorkspaceTarget() ?: return null
+    val key = target.second?.takeIf { it.isNotBlank() } ?: target.first ?: return null
+    val alias = prefs.workspaceAliases[key]?.takeIf { it.isNotBlank() }
+        ?: target.first?.let { prefs.workspaceAliases[it]?.takeIf { a -> a.isNotBlank() } }
+    if (alias != null) return alias
+    val ws = workspaces.firstOrNull { it.key == key || it.path == target.first }
+    return ws?.label ?: target.first?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+}
+
+@Composable
 private fun FilesRoute(
     container: AppContainer,
     onBack: () -> Unit,
@@ -1370,13 +1398,16 @@ private fun FilesRoute(
     commentTaskId: () -> String? = { null },
 ) {
     val topBarScroll = com.zcode.android.core.ui.components.rememberZCodeTopBarScroll()
-    val filesScope = androidx.compose.runtime.rememberCoroutineScope()
+    val workspaceSubtitle = activeWorkspaceSubtitle(container)
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(topBarScroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             com.zcode.android.core.ui.components.ZCodeTopBar(
                 title = stringResource(R.string.nav_files_title),
+                subtitle = workspaceSubtitle,
                 onBack = onBack,
                 backTestTag = "files_back",
                 scrollBehavior = topBarScroll,
@@ -1409,12 +1440,16 @@ private fun FilesRoute(
 @Composable
 private fun GitRoute(container: AppContainer, onBack: () -> Unit) {
     val topBarScroll = com.zcode.android.core.ui.components.rememberZCodeTopBarScroll()
+    val workspaceSubtitle = activeWorkspaceSubtitle(container)
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(topBarScroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             com.zcode.android.core.ui.components.ZCodeTopBar(
                 title = stringResource(R.string.nav_git_title),
+                subtitle = workspaceSubtitle,
                 onBack = onBack,
                 backTestTag = "git_back",
                 scrollBehavior = topBarScroll,
@@ -1428,19 +1463,30 @@ private fun GitRoute(container: AppContainer, onBack: () -> Unit) {
 @Composable
 private fun TerminalRoute(container: AppContainer, onBack: () -> Unit) {
     val topBarScroll = com.zcode.android.core.ui.components.rememberZCodeTopBarScroll()
+    val workspaceSubtitle = activeWorkspaceSubtitle(container)
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(topBarScroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             com.zcode.android.core.ui.components.ZCodeTopBar(
                 title = stringResource(R.string.nav_terminal_title),
+                subtitle = workspaceSubtitle,
                 onBack = onBack,
                 backTestTag = "terminal_back",
                 scrollBehavior = topBarScroll,
             )
         },
     ) { inner ->
-        com.zcode.android.features.terminal.ui.TerminalScreen(port = container.terminalPort, modifier = Modifier.fillMaxSize().padding(inner))
+        com.zcode.android.features.terminal.ui.TerminalScreen(
+            port = container.terminalPort,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .consumeWindowInsets(inner)
+                .imePadding(),
+        )
     }
 }
 

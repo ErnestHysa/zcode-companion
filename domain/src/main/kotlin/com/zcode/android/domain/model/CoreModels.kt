@@ -234,6 +234,9 @@ data class AppPreferences(
      *  (vc35 user feedback): the fixed 30-minute window stranded users who stepped
      *  away — approvals stopped arriving mid-work. Customizable, default 30. */
     val liveConnectionTimeoutMinutes: Int = 30,
+    /** F-VC58-E: keep connection alive in background via LiveConnectionService — default ON
+     *  so switching to a messaging app and returning stays instant without a 15–20s reconnect. */
+    val liveConnectionEnabled: Boolean = true,
     // ---- Phase 4F (H1.4-phase1): the first phone preferences (the desktop's
     // settings.appearance / notification groups; the phone followed the system only) ----
     /** themeMode: LIGHT | DARK | SYSTEM (default = the pre-Phase-4F behavior). */
@@ -281,6 +284,8 @@ data class AppPreferences(
      *  companion receives; it does not open folders). */
     val workspaceOrder: List<String> = emptyList(),
     val workspaceAliases: Map<String, String> = emptyMap(),
+    /** F-VC58-B: per-workspace color swatch wire names (`TaskGroupColor.wire`), persisted locally. */
+    val workspaceColors: Map<String, String> = emptyMap(),
     val selectedWorkspaceKey: String? = null,
     /** G37 (vc51): the in-app locale (SYSTEM = follow the device; zh-CN resources ship). */
     val appLocale: AppLocale = AppLocale.SYSTEM,

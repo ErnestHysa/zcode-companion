@@ -45,4 +45,18 @@ class WorkspacePreferenceWriter(
             }
         }
     }
+
+    /**
+     * F-VC58-B: field 30 `workspace_colors` — non-null wire color = upsert; null = clear
+     * back to default theme neutral.
+     */
+    fun recolor(key: String, colorWire: String?) {
+        scope.launch {
+            repository.update { p ->
+                val next = p.workspaceColors.toMutableMap()
+                if (colorWire.isNullOrBlank()) next.remove(key) else next[key] = colorWire
+                p.copy(workspaceColors = next)
+            }
+        }
+    }
 }

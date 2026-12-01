@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.Icon
 import androidx.compose.ui.semantics.contentDescription
@@ -184,8 +185,10 @@ fun TaskListScreen(
     onWorkspaceSelected: ((key: String?) -> Unit)? = null,
     onWorkspacesReordered: ((keysInOrder: List<String>) -> Unit)? = null,
     onWorkspaceRenamed: ((key: String, alias: String?) -> Unit)? = null,
+    onWorkspaceRecolored: ((key: String, colorWire: String?) -> Unit)? = null,
     workspaceOrder: List<String> = emptyList(),
     workspaceAliases: Map<String, String> = emptyMap(),
+    workspaceColors: Map<String, String> = emptyMap(),
     /**
      * F-34-E (vc52 Phase 8): an app-supplied banner pinned at the top of the list — the
      * "Notifications are off — Turn on" row while Android blocks the app's notifications
@@ -209,6 +212,7 @@ fun TaskListScreen(
     // INVISIBLE while a SUCCESS notice fired (the F-P10-A silent-no-op family).
     var moveAfterCreate by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var groupEditor by remember { androidx.compose.runtime.mutableStateOf<GroupEditorTarget?>(null) }
+    var editingWorkspaceKey by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var confirmDeleteArchived by remember { androidx.compose.runtime.mutableStateOf<com.zcode.android.domain.model.TaskMeta?>(null) }
     var confirmDeleteGroup by remember { androidx.compose.runtime.mutableStateOf<com.zcode.android.domain.model.TaskGroupInfo?>(null) }
     // F-P38-B: the one-shot load raced the transport connect — the guarded null was
@@ -252,6 +256,7 @@ fun TaskListScreen(
         // traversal group + indexes pin the header first, matching the visual order.
         modifier = modifier
             .fillMaxSize()
+            .nestedScroll(topBarScroll.nestedScrollConnection)
             .semantics { isTraversalGroup = true },
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -260,7 +265,22 @@ fun TaskListScreen(
                 subtitle = state.endpointName,
                 titleTestTag = "tasks-title",
                 backTestTag = "tasks_back",
+                scrollBehavior = topBarScroll,
                 actions = {
+                    // F-VC58-F: Search lives in the top bar (matching ConversationScreen & Material 3)
+                    // instead of floating over lower-right workspace/task action buttons.
+                    IconButton(
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) onSearch("")
+                        },
+                        modifier = Modifier.size(48.dp).testTag("tasks_search_fab"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = stringResource(R.string.tasks_search_hint),
+                        )
+                    }
                     ApprovalsBellAction(openApprovals, onOpenApprovals)
                     IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp).testTag("tasks_settings")) {
                         Icon(
@@ -518,20 +538,50 @@ fun TaskListScreen(
                     .testTag("tasks_connection_line")
                     .clickable(onClick = onOpenConnection),
             )
+            // G41 + F-VC58-B: apply persisted display order + aliases once and reuse across
+            // the chip switcher, WorkspaceManagerSheet, CreateTaskSheet, AutomationsSection,
+            // and ReadyBody.
+            val orderedWorkspaces = remember(workspaces, workspaceOrder, workspaceAliases) {
+                val aliasOf = { ws: com.zcode.android.domain.model.WorkspaceOption ->
+                    workspaceAliases[ws.key]?.takeIf { it.isNotBlank() } ?: ws.label
+                }
+                val listed = workspaceOrder.mapNotNull { key -> workspaces.firstOrNull { it.key == key } }
+                val rest = workspaces.filter { ws -> workspaceOrder.none { it == ws.key } }
+                (listed + rest).map { ws -> ws.copy(label = aliasOf(ws)) }
+            }
+            // F-VC58-B: map each workspace to its effective color — explicit user choice first,
+            // falling back to any legacy Desktop `workspace-group-*` task group whose members
+            // live in that workspace so previously colored legacy groups seamlessly migrate onto
+            // their WorkspaceHeader dot.
+            val effectiveWorkspaceColors = remember(workspaceColors, state.groups, state.taskGroups, state.groupMembership) {
+                val out = LinkedHashMap<String, com.zcode.android.domain.model.TaskGroupColor>()
+                for (group in state.groups) {
+                    val explicit = workspaceColors[group.workspaceKey]?.takeIf { it.isNotBlank() }
+                        ?.let { com.zcode.android.domain.model.TaskGroupColor.fromWire(it) }
+                    if (explicit != null) {
+                        out[group.workspaceKey] = explicit
+                        continue
+                    }
+                    val groupIdsInWs = group.tasks.mapNotNull { state.groupMembership[it.taskId] }.toSet()
+                    val legacyGroup = state.taskGroups.firstOrNull { g ->
+                        g.id.startsWith("workspace-group-") &&
+                            g.id in groupIdsInWs &&
+                            g.title.equals(group.label, ignoreCase = true)
+                    }
+                    if (legacyGroup != null) {
+                        out[group.workspaceKey] = legacyGroup.color
+                    }
+                }
+                workspaceColors.forEach { (k, wire) ->
+                    if (wire.isNotBlank() && !out.containsKey(k)) {
+                        out[k] = com.zcode.android.domain.model.TaskGroupColor.fromWire(wire)
+                    }
+                }
+                out
+            }
             // §18.2 workspace switcher (endpoint-scoped): chips = All + one per
             // workspace; selecting one filters the grouped list (U22 switcher semantics).
             if (workspaces.isNotEmpty()) {
-                val selectedKey = selectedWorkspaceKey()
-                // G41: the persisted display order (unlisted keys keep wire order)
-                // + the local aliases (rename-class) over the RECEIVED workspaces.
-                val orderedWorkspaces = remember(workspaces, workspaceOrder, workspaceAliases) {
-                    val aliasOf = { ws: com.zcode.android.domain.model.WorkspaceOption ->
-                        workspaceAliases[ws.key]?.takeIf { it.isNotBlank() } ?: ws.label
-                    }
-                    val listed = workspaceOrder.mapNotNull { key -> workspaces.firstOrNull { it.key == key } }
-                    val rest = workspaces.filter { ws -> workspaceOrder.none { it == ws.key } }
-                    (listed + rest).map { ws -> ws.copy(label = aliasOf(ws)) }
-                }
                 androidx.compose.foundation.lazy.LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -548,11 +598,21 @@ fun TaskListScreen(
                         )
                     }
                     for (ws in orderedWorkspaces) {
+                        val wsColor = effectiveWorkspaceColors[ws.key]
                         item(key = ws.key) {
                             FilterChip(
                                 selected = selectedWorkspaceKey() == ws.key,
                                 onClick = { selectWorkspace(if (selectedWorkspaceKey() == ws.key) null else ws.key) },
                                 label = { Text(ws.label, maxLines = 1) },
+                                leadingIcon = wsColor?.let { c ->
+                                    {
+                                        androidx.compose.foundation.layout.Box(
+                                            Modifier
+                                                .size(8.dp)
+                                                .background(groupColor(c), androidx.compose.foundation.shape.CircleShape),
+                                        )
+                                    }
+                                },
                                 modifier = Modifier.testTag("tasks_ws_${ws.key.hashCode()}"),
                             )
                         }
@@ -577,6 +637,8 @@ fun TaskListScreen(
                         onReorder = onWorkspacesReordered,
                         onRename = onWorkspaceRenamed,
                         onDismiss = { managerOpen = false },
+                        colors = effectiveWorkspaceColors.mapValues { it.value.wire },
+                        onRecolor = onWorkspaceRecolored,
                     )
                 }
             }
@@ -600,7 +662,7 @@ fun TaskListScreen(
                         workflowTasks = state.pinned + state.groups.flatMap { it.tasks },
                         onStartWorkflow = onStartWorkflow,
                         connected = state.phase == ConnectionPhase.CONNECTED,
-                        workspaces = workspaces,
+                        workspaces = orderedWorkspaces,
                     )
                 }
             }
@@ -660,27 +722,18 @@ fun TaskListScreen(
                                 onRowResume = { t -> onResumeTask(t.taskId) },
                                 onRowMove = { moveFor = it },
                                 onEditGroup = { groupEditor = GroupEditorTarget.Edit(it) },
+                                workspaceOrder = workspaceOrder,
+                                workspaceAliases = workspaceAliases,
+                                workspaceColors = effectiveWorkspaceColors,
+                                onEditWorkspace = if (onWorkspaceRenamed != null || onWorkspaceRecolored != null) {
+                                    { wsKey -> editingWorkspaceKey = wsKey }
+                                } else {
+                                    null
+                                },
                             )
                     }
                 }
             }
-                // Phase 4D (H1.1): the task-search toggle (a small FAB above the create FAB).
-                androidx.compose.material3.SmallFloatingActionButton(
-                    onClick = {
-                        searchOpen = !searchOpen
-                        if (!searchOpen) onSearch("")
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 88.dp)
-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .testTag("tasks_search_fab"),
-                ) {
-                    Icon(
-                        Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.tasks_search_hint),
-                    )
-                }
                 // §6.1 parity: create tasks in existing workspaces — the "+ New task"
                 // entry lives where the eye lands after scanning the list.
                 androidx.compose.material3.ExtendedFloatingActionButton(
@@ -708,8 +761,17 @@ fun TaskListScreen(
     }
 
     if (showCreate) {
+        val createWorkspaces = remember(workspaces, workspaceOrder, workspaceAliases) {
+            val aliasOf = { ws: com.zcode.android.domain.model.WorkspaceOption ->
+                workspaceAliases[ws.key]?.takeIf { it.isNotBlank() } ?: ws.label
+            }
+            val listed = workspaceOrder.mapNotNull { key -> workspaces.firstOrNull { it.key == key } }
+            val rest = workspaces.filter { ws -> workspaceOrder.none { it == ws.key } }
+            (listed + rest).map { ws -> ws.copy(label = aliasOf(ws)) }
+        }
         CreateTaskSheet(
-            workspaces = workspaces,
+            workspaces = createWorkspaces,
+            initialWorkspaceKey = selectedWorkspaceKey(),
             creating = creatingTask,
             onDismiss = { showCreate = false },
             onCreate = { key, text, provider, model ->
@@ -737,6 +799,47 @@ fun TaskListScreen(
                 null
             },
             modelPickerWithThought = modelPickerWithThought,
+        )
+    }
+    editingWorkspaceKey?.let { wsKey ->
+        val wsOpt = workspaces.firstOrNull { it.key == wsKey }
+        val groupObj = state.groups.firstOrNull { it.workspaceKey == wsKey }
+        val rawLabel = wsOpt?.label ?: groupObj?.label ?: wsKey.substringAfterLast('/')
+        val currentLabel = workspaceAliases[wsKey]?.takeIf { it.isNotBlank() } ?: rawLabel
+        val currentColor = workspaceColors[wsKey]?.takeIf { it.isNotBlank() }
+            ?.let { com.zcode.android.domain.model.TaskGroupColor.fromWire(it) }
+            ?: run {
+                val idsInWs = groupObj?.tasks?.mapNotNull { state.groupMembership[it.taskId] }?.toSet().orEmpty()
+                state.taskGroups.firstOrNull { g ->
+                    g.id.startsWith("workspace-group-") && g.id in idsInWs && g.title.equals(rawLabel, ignoreCase = true)
+                }?.color
+            }
+        WorkspaceEditorSheet(
+            workspaceKey = wsKey,
+            currentLabel = currentLabel,
+            workspacePath = wsOpt?.path ?: wsKey.takeIf { it.startsWith("/") },
+            currentColor = currentColor,
+            onDismiss = { editingWorkspaceKey = null },
+            onSave = { newName, newColor ->
+                editingWorkspaceKey = null
+                onWorkspaceRenamed?.invoke(wsKey, newName)
+                onWorkspaceRecolored?.invoke(wsKey, newColor?.wire)
+                // Keep any legacy Desktop `workspace-group-*` that mirrored this workspace
+                // in sync so both views stay harmonious.
+                val idsInWs = groupObj?.tasks?.mapNotNull { state.groupMembership[it.taskId] }?.toSet().orEmpty()
+                val legacyGroup = state.taskGroups.firstOrNull { g ->
+                    g.id.startsWith("workspace-group-") && g.id in idsInWs &&
+                        (g.title.equals(rawLabel, ignoreCase = true) || g.title.equals(currentLabel, ignoreCase = true))
+                }
+                if (legacyGroup != null) {
+                    if (!newName.isNullOrBlank() && newName != legacyGroup.title) {
+                        onRenameGroup(legacyGroup.id, newName)
+                    }
+                    if (newColor != null && newColor != legacyGroup.color) {
+                        onRecolorGroup(legacyGroup.id, newColor)
+                    }
+                }
+            },
         )
     }
     // ---- Phase 4D (L6.3+J4): the lifecycle confirm dialogs ----
@@ -1009,10 +1112,15 @@ internal fun CreateTaskSheet(
         onPick: (provider: String, model: String, thought: String?) -> Unit,
         onDismiss: () -> Unit,
     ) -> Unit)? = null,
+    initialWorkspaceKey: String? = null,
 ) {
     var text by remember { androidx.compose.runtime.mutableStateOf("") }
     var expanded by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var selected by remember { androidx.compose.runtime.mutableStateOf(workspaces.firstOrNull()) }
+    var selected by remember {
+        androidx.compose.runtime.mutableStateOf(
+            initialWorkspaceKey?.let { k -> workspaces.firstOrNull { it.key == k } } ?: workspaces.firstOrNull(),
+        )
+    }
     // Keep selection valid if workspaces hydrate after the sheet opened.
     LaunchedEffect(workspaces) {
         if (selected == null && workspaces.isNotEmpty()) {
@@ -1292,6 +1400,10 @@ private fun ReadyBody(
     onRowResume: ((com.zcode.android.domain.model.Task) -> Unit)? = null,
     onRowMove: ((com.zcode.android.domain.model.Task) -> Unit)? = null,
     onEditGroup: ((com.zcode.android.domain.model.TaskGroupInfo) -> Unit)? = null,
+    workspaceOrder: List<String> = emptyList(),
+    workspaceAliases: Map<String, String> = emptyMap(),
+    workspaceColors: Map<String, com.zcode.android.domain.model.TaskGroupColor> = emptyMap(),
+    onEditWorkspace: ((workspaceKey: String) -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         // G62 (vc52 Phase 13): the desktop's keep-awake toggle is invisible to the
@@ -1343,9 +1455,16 @@ private fun ReadyBody(
         // F-VC54-A: the repair strip moved to the SHARED body column above the load
         // Crossfade — the dead-credential state is FAILED + EMPTY (no rows), and a
         // ReadyBody-only strip never rendered exactly when it was needed most.
-        val shownGroups = selectedWorkspaceKeyParam
+        val filteredGroups = selectedWorkspaceKeyParam
             ?.let { key -> state.groups.filter { it.workspaceKey == key } }
             ?: state.groups
+        // F-VC58-B: honor persisted workspace order inside the list too (unlisted keep wire order).
+        val shownGroups = if (workspaceOrder.isEmpty()) {
+            filteredGroups
+        } else {
+            val rank = workspaceOrder.withIndex().associate { (i, k) -> k to i }
+            filteredGroups.sortedBy { rank[it.workspaceKey] ?: Int.MAX_VALUE }
+        }
         // M2: reader width discipline — the task list caps at the reading ceiling and
         // centers on wide windows (the two-pane split is Phase 4D's redesign cluster).
         val reader = Modifier.readerWidth()
@@ -1354,11 +1473,14 @@ private fun ReadyBody(
         val liveLabel = stringResource(R.string.task_live_activity)
         val liveWaiting = stringResource(R.string.task_live_waiting)
         val liveEnded = stringResource(R.string.task_live_ended)
-        val rowFor: @Composable (Task, Modifier) -> Unit = { task, rowModifier ->
+        val rowFor: @Composable (Task, Modifier, Boolean) -> Unit = { task, rowModifier, showWorkspaceInMeta ->
+            val aliasLabel = workspaceAliases[task.workspace.raw]?.takeIf { it.isNotBlank() }
             TaskRow(
                 task,
                 onClick = { onTaskClick(task) },
                 modifier = rowModifier,
+                displayWorkspaceLabel = aliasLabel,
+                showWorkspaceInMeta = showWorkspaceInMeta,
                 liveActivity = state.sessionsIndex[task.taskId]?.let { entry ->
                     when (entry.rowActivity) {
                         com.zcode.android.domain.model.SessionIndexEntry.RowActivity.RUNNING -> liveLabel
@@ -1378,7 +1500,7 @@ private fun ReadyBody(
         }
         LazyColumn(
             modifier = reader.fillMaxSize().align(Alignment.CenterHorizontally).testTag("tasks_list"),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 96.dp),
         ) {
             // A3.8: the pinned section — a wire fact (`pinned`), cross-workspace, first.
             val pinnedShown = selectedWorkspaceKeyParam?.let { key -> state.pinned.filter { it.workspace.raw == key } } ?: state.pinned
@@ -1391,11 +1513,17 @@ private fun ReadyBody(
                     )
                 }
                 items(pinnedShown, key = { "pinned-${it.workspace.raw.hashCode()}-${it.taskId}" }) { task ->
-                    rowFor(task, Modifier.animateItem())
+                    rowFor(task, Modifier.animateItem(), true)
                     HorizontalHairline()
                 }
             }
             shownGroups.forEach { group ->
+                val isTimeline = group.workspaceKey == TasksUiState.TIMELINE_GROUP_KEY
+                val displayLabel = if (isTimeline) {
+                    group.label
+                } else {
+                    workspaceAliases[group.workspaceKey]?.takeIf { it.isNotBlank() } ?: group.label
+                }
                 // GAP-14 (desktop WorkspaceGroupedTasksSection collapsedGroupIds): the
                 // header toggles the group; a collapsed group hides its tasks but the
                 // count badge still shows the total.
@@ -1404,12 +1532,19 @@ private fun ReadyBody(
                     WorkspaceHeader(
                         modifier = Modifier.animateItem(),
                         workspaceKey = group.workspaceKey,
-                        label = group.label,
+                        label = displayLabel,
                         taskCount = group.tasks.size,
                         collapsed = collapsed,
                         onToggle = { collapse.toggle(group.workspaceKey) },
                         // G69: the desktop's per-workspace kind badge (Local/Remote/Conversation).
                         workspaceKind = group.workspaceKind,
+                        color = if (isTimeline) null else workspaceColors[group.workspaceKey],
+                        showKicker = !isTimeline,
+                        onEdit = if (!isTimeline && onEditWorkspace != null) {
+                            { onEditWorkspace(group.workspaceKey) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 if (!collapsed) {
@@ -1418,16 +1553,27 @@ private fun ReadyBody(
                     val byGroup = group.tasks.groupBy { state.groupMembership[it.taskId] }
                     state.taskGroups.forEach { g ->
                         val members = byGroup[g.id] ?: return@forEach
-                        item(key = "group-${group.workspaceKey.hashCode()}-${g.id}") {
-                            GroupHeader(
-                                group = g,
-                                count = members.size,
-                                modifier = Modifier.animateItem(),
-                                onEdit = onEditGroup?.let { cb -> { cb(g) } },
-                            )
+                        // F-VC58-B: legacy Desktop auto-bootstrapped `workspace-group-*` groups
+                        // share the exact name of their parent workspace — their color + edit
+                        // pencil now live directly on `WorkspaceHeader` for ALL workspaces, so
+                        // skip the redundant duplicate sub-header. User-created custom groups
+                        // always render their own `GroupHeader`.
+                        val isDuplicateWorkspaceGroup = !isTimeline &&
+                            onEditWorkspace != null &&
+                            g.id.startsWith("workspace-group-") &&
+                            (g.title.equals(group.label, ignoreCase = true) || g.title.equals(displayLabel, ignoreCase = true))
+                        if (!isDuplicateWorkspaceGroup) {
+                            item(key = "group-${group.workspaceKey.hashCode()}-${g.id}") {
+                                GroupHeader(
+                                    group = g,
+                                    count = members.size,
+                                    modifier = Modifier.animateItem(),
+                                    onEdit = onEditGroup?.let { cb -> { cb(g) } },
+                                )
+                            }
                         }
                         items(members, key = { "task-${group.workspaceKey.hashCode()}-${g.id}-${it.taskId}" }) { task ->
-                            rowFor(task, Modifier.animateItem())
+                            rowFor(task, Modifier.animateItem(), isTimeline)
                             HorizontalHairline()
                         }
                     }
@@ -1435,7 +1581,7 @@ private fun ReadyBody(
                     // workspace group (desktop cross-listing) — a bare taskId key collided and
                     // crashed LazyColumn on fast scroll ("Key was already used").
                     items(byGroup[null] ?: emptyList(), key = { "task-${group.workspaceKey.hashCode()}-${it.taskId}" }) { task ->
-                        rowFor(task, Modifier.animateItem())
+                        rowFor(task, Modifier.animateItem(), isTimeline)
                         HorizontalHairline()
                     }
                 }
@@ -1649,6 +1795,9 @@ private fun WorkspaceHeader(
     modifier: Modifier = Modifier,
     /** G69: the desktop's workspace kind (Local / Remote / Conversation); null = none. */
     workspaceKind: String? = null,
+    color: com.zcode.android.domain.model.TaskGroupColor? = null,
+    showKicker: Boolean = true,
+    onEdit: (() -> Unit)? = null,
 ) {
     val actionWord = stringResource(if (collapsed) R.string.tasks_a11y_expand else R.string.tasks_a11y_collapse)
     val a11y = stringResource(R.string.tasks_group_a11y, label, taskCount, actionWord)
@@ -1656,61 +1805,96 @@ private fun WorkspaceHeader(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag("tasks_group_collapse_${workspaceKey.hashCode()}")
-            .semantics(mergeDescendants = true) { contentDescription = a11y },
+            .padding(start = 16.dp, end = if (onEdit != null) 4.dp else 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = stringResource(R.string.tasks_workspace_kicker),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.width(8.dp))
-        // G69: the desktop's per-workspace kind badge — the RAW wire value, uppercased
-        // for the chip face (INV-1: display-only, never an identity; unknown kinds
-        // render as-is rather than being guessed into a closed set).
-        workspaceKind?.takeIf { it.isNotBlank() }?.let { kind ->
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onToggle)
+                .padding(vertical = 6.dp)
+                .testTag("tasks_group_collapse_${workspaceKey.hashCode()}")
+                .semantics(mergeDescendants = true) { contentDescription = a11y },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (color != null) {
+                androidx.compose.foundation.layout.Box(
+                    Modifier
+                        .size(10.dp)
+                        .background(groupColor(color), androidx.compose.foundation.shape.CircleShape)
+                        .testTag("tasks_group_color_${workspaceKey.hashCode()}"),
+                )
+                Spacer(Modifier.width(8.dp))
+            } else if (showKicker) {
+                Text(
+                    text = stringResource(R.string.tasks_workspace_kicker),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            // G69: the desktop's per-workspace kind badge — the RAW wire value, uppercased
+            // for the chip face (INV-1: display-only, never an identity; unknown kinds
+            // render as-is rather than being guessed into a closed set).
+            workspaceKind?.takeIf { it.isNotBlank() }?.let { kind ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.testTag("tasks_group_kind_${workspaceKey.hashCode()}"),
+                ) {
+                    Text(
+                        text = kind.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            // GAP-14: the count badge survives collapsing — totals stay visible.
             Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = MaterialTheme.shapes.large,
-                modifier = Modifier.testTag("tasks_group_kind_${workspaceKey.hashCode()}"),
+                modifier = Modifier.testTag("tasks_group_count_${workspaceKey.hashCode()}"),
             ) {
                 Text(
-                    text = kind.uppercase(),
+                    text = taskCount.toString(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
-        }
-        // GAP-14: the count badge survives collapsing — totals stay visible.
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.testTag("tasks_group_count_${workspaceKey.hashCode()}"),
-        ) {
-            Text(
-                text = taskCount.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+            Spacer(Modifier.weight(1f))
+            Icon(
+                imageVector = if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
+                contentDescription = null, // the merged header description carries the state
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.weight(1f))
-        Icon(
-            imageVector = if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-            contentDescription = null, // the merged header description carries the state
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        onEdit?.let { cb ->
+            IconButton(
+                onClick = cb,
+                modifier = Modifier
+                    .minTouchTarget()
+                    .testTag("workspace_edit_${workspaceKey.hashCode()}"),
+            ) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = stringResource(R.string.workspace_edit_desc),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1733,14 +1917,22 @@ fun TaskRow(
     onUnread: (() -> Unit)? = null,
     onResume: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
+    /** F-VC58-B: alias-resolved workspace name override (null = fall back to task.workspaceLabel). */
+    displayWorkspaceLabel: String? = null,
+    /** F-VC58-B: hide redundant workspace name when row sits inside a workspace section. */
+    showWorkspaceInMeta: Boolean = true,
 ) {
     val rail = taskStatusRail(task.status)
     val label = taskStatusLabel(task.status)
     val glyph = taskStatusGlyph(task.status)
     val tone = taskStatusTone(task.status)
     val time = relativeTimeLabelLive(task.updatedAtMs)
-    val meta = listOfNotNull(task.workspaceLabel ?: task.workspace.raw.substringAfterLast('/').ifBlank { null }, time)
-        .joinToString(" · ")
+    val wsLabel = if (showWorkspaceInMeta) {
+        displayWorkspaceLabel ?: task.workspaceLabel ?: task.workspace.raw.substringAfterLast('/').ifBlank { null }
+    } else {
+        null
+    }
+    val meta = listOfNotNull(wsLabel, time).joinToString(" · ")
     // N-BD-5 (vc52 Phase 13): the bootstrap row's provider — the desktop's per-task
     // model chip. The RAW wire value (INV-1: display-only); null = no chip.
     val providerBadge = task.provider?.takeIf { it.isNotBlank() }

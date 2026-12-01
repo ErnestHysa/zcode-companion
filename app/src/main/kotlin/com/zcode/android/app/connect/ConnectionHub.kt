@@ -1508,6 +1508,31 @@ class ConnectionHub(
         return path to active.second
     }
 
+    /**
+     * F-VC58-B: rename a Desktop 3.18.1 project via `project.saveProject({ id, name })`
+     * when the workspace has a known `projectId` and the connection is live. Updates the
+     * local `_workspaces` projection immediately on success so every screen echoes the name.
+     */
+    suspend fun renameWorkspaceProject(workspaceKey: String, newName: String): Boolean {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty() || phase.value != ConnectionPhase.CONNECTED) return false
+        val ws = _workspaces.value.firstOrNull { it.key == workspaceKey } ?: return false
+        val projectId = ws.projectId?.takeIf { it.isNotBlank() } ?: return false
+        return try {
+            viewerTools().projectRename(projectId, trimmed)
+            _workspaces.value = _workspaces.value.map { opt ->
+                if (opt.key == workspaceKey) opt.copy(label = trimmed) else opt
+            }
+            log.info("hub.projectRename", "projectId=${projectId.take(12)} name=$trimmed")
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("hub.projectRename", formatHubException(e))
+            false
+        }
+    }
+
     /** The connected workspace target for git/files (§7.11); null when disconnected. */
     fun activeWorkspaceTarget(): Pair<String?, String?>? =
         focusedWorkspaceTarget ?: activeTransport().activeWorkspaceTarget

@@ -128,6 +128,12 @@ class ViewerTools(private val transport: AppTransport) {
         primaryRoot: String? = roots.firstOrNull(),
     ): JsonObject = transport.projectSave(name, roots, primaryRoot)
 
+    /** F-VC58-B: Desktop 3.18.1 `project.saveProject({ id, name })` — sync rename to Desktop. */
+    suspend fun projectRename(
+        projectId: String,
+        name: String,
+    ): JsonObject = transport.projectRename(projectId, name)
+
     /** F-VC56-D: Desktop 3.18.1 `memory.listProjectMemories`. */
     suspend fun memoryListProjectMemories(): JsonObject = transport.memoryListProjectMemories()
 

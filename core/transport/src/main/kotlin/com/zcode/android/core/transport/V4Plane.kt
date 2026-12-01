@@ -449,6 +449,15 @@ interface V4Plane {
     ): JsonObject = throw UnsupportedOperationException("project.saveProject not implemented")
 
     /**
+     * F-VC58-B: Desktop 3.18.1 `project.saveProject({ id, name })` — renames an existing
+     * Desktop project in-place (`projects.name_overridden = 1`).
+     */
+    suspend fun projectRename(
+        projectId: String,
+        name: String,
+    ): JsonObject = throw UnsupportedOperationException("project.saveProject rename not implemented")
+
+    /**
      * F-VC56-D: Desktop 3.18.1 `memory.listProjectMemories` — returns `{workspaces: [...]}`
      * normalized from the host's top-level array.
      */
@@ -1774,6 +1783,19 @@ internal class ChannelV4Plane(
         val raw = channelCall("project", "saveProject", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.v4CallTimeoutMs)
         return (raw as? RpcValue.Obj)?.json as? JsonObject
             ?: throw TransportFailure(ErrorMapping.protocolFault("project.saveProject result not an object"))
+    }
+
+    suspend fun projectRename(
+        projectId: String,
+        name: String,
+    ): JsonObject {
+        val params = buildJsonObject {
+            put("id", JsonPrimitive(projectId))
+            put("name", JsonPrimitive(name))
+        }
+        val raw = channelCall("project", "saveProject", RpcValue.Arr(listOf(RpcValue.Obj(params))), timeouts.v4CallTimeoutMs)
+        return (raw as? RpcValue.Obj)?.json as? JsonObject
+            ?: throw TransportFailure(ErrorMapping.protocolFault("project.saveProject rename result not an object"))
     }
 
     suspend fun memoryListProjectMemories(): JsonObject =
