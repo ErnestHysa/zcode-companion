@@ -367,12 +367,18 @@ fun ZCodeApp(
                 },
                 onStartLiveConnection = {
                     container.log.info("notify.setup", "live connection on")
+                    scope.launch {
+                        container.stores.preferencesRepository.update { p -> p.copy(liveConnectionEnabled = true) }
+                    }
                     com.zcode.android.core.notifications.LiveConnectionService.start(appContext)
                 },
                 liveConnectionRunning = liveRunning,
             )
         }
         composable(Routes.TASKS) {
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                container.ensureLiveConnectionIfEnabled(fromForeground = true)
+            }
             // §18.3 "Needs you": the approvals inbox entry carries the open count.
             val openApprovals by container.conversationPort.observeOpenInteractions()
                 .collectAsState(initial = emptyList())

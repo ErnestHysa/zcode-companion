@@ -339,6 +339,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         container.log.info("app.lifecycle", "onStart")
         container.hub.foregroundTrigger()
+        container.ensureLiveConnectionIfEnabled(fromForeground = true)
         // §9.9/Phase 8: the broker suppresses while foregrounded and re-posts still-
         // open attention items on the next background entry.
         container.notifications.onForeground()

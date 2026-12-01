@@ -36,12 +36,17 @@ class NotificationActionReceiver(
 
         /** F-37-B: told when a decision was discarded because the device was locked (diagnostics). */
         @Volatile var lockedRefusalDelegate: ((interactionId: String) -> Unit)? = null
+
+        /** F-VC58-E: persists `liveConnectionEnabled = false` when user taps "Turn off" in the shade. */
+        @Volatile var stopLiveConnectionDelegate: (() -> Unit)? = null
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        // F-VC56-E: turning off the Live-connection foreground service from the notification
-        // shade is a safe user-initiated stop (never an approval) — handle even when locked.
+        // F-VC56-E + F-VC58-E: turning off the Live-connection foreground service from the
+        // notification shade is a safe user-initiated stop (never an approval) — handle even
+        // when locked and persist the user's opt-out so the next foreground entry respects it.
         if (intent.action == NotificationActions.ACTION_STOP_LIVE_CONNECTION) {
+            stopLiveConnectionDelegate?.invoke()
             com.zcode.android.core.notifications.LiveConnectionService.stop(context)
             androidx.core.app.NotificationManagerCompat.from(context)
                 .cancel(com.zcode.android.core.notifications.LiveConnectionService.NOTIFICATION_ID)

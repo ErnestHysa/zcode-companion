@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import java.io.File
 import kotlinx.coroutines.launch
 import com.zcode.android.app.connect.ConnectionHub
@@ -505,6 +506,36 @@ class AppContainer(context: Context) {
         com.zcode.android.core.notifications.LiveConnectionService.phaseSource = hub.phase
         com.zcode.android.core.notifications.ReconnectProbeWorker.ProbeHook.probe = {
             hub.networkAvailable()
+        }
+        com.zcode.android.app.notifications.NotificationActionReceiver.stopLiveConnectionDelegate = {
+            stores.appScope.launch {
+                stores.preferencesRepository.update { p -> p.copy(liveConnectionEnabled = false) }
+            }
+        }
+    }
+
+    /**
+     * F-VC58-E: auto-start `LiveConnectionService` from a foreground entry when paired
+     * and the user has not explicitly turned background keep-alive off (`liveConnectionEnabled`
+     * defaults to `true`). Strictly foreground-gated to avoid Android 12+ background FGS throws.
+     */
+    fun ensureLiveConnectionIfEnabled(fromForeground: Boolean) {
+        if (!fromForeground) return
+        if (com.zcode.android.core.notifications.LiveConnectionService.isRunning.value) return
+        stores.appScope.launch {
+            val paired = runCatching { vault.loadMetadata() != null }.getOrDefault(false)
+            if (!paired) return@launch
+            val enabled = runCatching {
+                stores.preferencesRepository.observe().first().liveConnectionEnabled
+            }.getOrDefault(true)
+            if (!enabled) return@launch
+            if (com.zcode.android.core.notifications.LiveConnectionService.isRunning.value) return@launch
+            runCatching {
+                com.zcode.android.core.notifications.LiveConnectionService.start(appContext)
+                log.info("live.autoStart", "LiveConnectionService started (default-on)")
+            }.onFailure { e ->
+                log.warn("live.autoStart", "skipped: ${e.javaClass.simpleName}: ${e.message?.take(100)}")
+            }
         }
     }
 

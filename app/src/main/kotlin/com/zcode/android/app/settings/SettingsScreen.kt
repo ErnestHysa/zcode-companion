@@ -445,6 +445,7 @@ fun SettingsScreen(
                     onClick = {
                         showUnpairConfirm = false
                         scope.launch {
+                            com.zcode.android.core.notifications.LiveConnectionService.stop(context)
                             container.pairingPort.unpair()
                             container.hub.onUnpaired()
                         }
@@ -1107,41 +1108,35 @@ private fun NotificationsSection(container: AppContainer) {
         ),
         tag = "settings_live_window",
         onClick = { windowPickerOpen = true },
-        enabled = liveConnection,
+        enabled = prefs.liveConnectionEnabled || liveConnection,
     )
     if (windowPickerOpen) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { windowPickerOpen = false },
             title = { Text(stringResource(R.string.settings_live_window)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     for (minutes in windowOptions) {
                         val selected = prefs.liveConnectionTimeoutMinutes == minutes
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch {
-                                        container.stores.preferencesRepository.update { p ->
-                                            p.copy(liveConnectionTimeoutMinutes = minutes)
-                                        }
+                        PickerRadioRow(
+                            label = if (minutes == 0) stringResource(R.string.settings_live_window_none)
+                            else stringResource(R.string.settings_live_window_value, minutes),
+                            selected = selected,
+                            tag = "settings_live_window_opt_$minutes",
+                            onClick = {
+                                scope.launch {
+                                    container.stores.preferencesRepository.update { p ->
+                                        p.copy(liveConnectionTimeoutMinutes = minutes)
                                     }
-                                    windowPickerOpen = false
                                 }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            androidx.compose.material3.RadioButton(selected = selected, onClick = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (minutes == 0) stringResource(R.string.settings_live_window_none)
-                                else stringResource(R.string.settings_live_window_value, minutes),
-                            )
-                        }
+                                windowPickerOpen = false
+                            },
+                        )
                     }
                 }
             },
-            confirmButton = {
+            confirmButton = {},
+            dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { windowPickerOpen = false }) {
                     Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel))
                 }
@@ -1149,23 +1144,25 @@ private fun NotificationsSection(container: AppContainer) {
         )
     }
 
-    // §24.5/§25.2 Live connection (FGS candidate). Started HERE, from the
-    // foreground; API 33+ first asks for POST_NOTIFICATIONS (the indicator IS the
-    // required FGS notification).
+    // §24.5/§25.2 + F-VC58-E: Live connection (FGS) — defaults ON so switching apps stays
+    // instant; explicit toggle OFF persists `liveConnectionEnabled = false`.
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted ->
         container.log.info("settings.notifPermission", "granted=$granted")
         if (granted || android.os.Build.VERSION.SDK_INT < 33) {
-            com.zcode.android.core.notifications.LiveConnectionService.start(context)
+            runCatching { com.zcode.android.core.notifications.LiveConnectionService.start(context) }
         }
     }
     SwitchRow(
         title = stringResource(R.string.settings_live_connection),
         subtitle = stringResource(R.string.settings_live_connection_sub),
         tag = "settings_live_connection",
-        checked = liveConnection,
+        checked = prefs.liveConnectionEnabled,
         onToggle = { want ->
+            scope.launch {
+                container.stores.preferencesRepository.update { p -> p.copy(liveConnectionEnabled = want) }
+            }
             if (want) {
                 if (android.os.Build.VERSION.SDK_INT >= 33 &&
                     ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -1173,7 +1170,7 @@ private fun NotificationsSection(container: AppContainer) {
                 ) {
                     notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    com.zcode.android.core.notifications.LiveConnectionService.start(context)
+                    runCatching { com.zcode.android.core.notifications.LiveConnectionService.start(context) }
                 }
             } else {
                 com.zcode.android.core.notifications.LiveConnectionService.stop(context)
