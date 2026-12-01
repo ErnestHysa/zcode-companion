@@ -288,6 +288,16 @@ class MockZCode(
         /** Recorded `(method, sessionId, workspacePath)` triples observed on session-scoped v4 RPCs. */
         val observedSessionWorkspaceCalls: MutableList<Triple<String, String, String>> =
             java.util.Collections.synchronizedList(ArrayList())
+        /**
+         * F-VC59-A: Desktop 3.18.1 strict attachment-target parity — every
+         * `conversationAttachmentReadV4`/`StatV4` params object observed (test
+         * observability), and when [strictDesktop3181] is set the handlers ENFORCE
+         * the host's `J2`/`X2` schemas: `target {rowId ≥ 0 int, entityId min(1)}` and
+         * `attachmentIndex ≥ 0 int` are REQUIRED — missing/malformed answers the exact
+         * Zod fault `[{"expected":"object","code":"invalid_type","path":["target"]}]`
+         * (the vc59 field receipt behind every "couldn't load, retry" chip).
+         */
+        val observedAttachmentTargetCalls: MutableList<JsonObject> = java.util.Collections.synchronizedList(ArrayList())
 
         /**
          * FIELD (2026-10-26, vc46 S918B, relay-4): the real relay answered an
@@ -1815,6 +1825,22 @@ class MockZCode(
             return false
         }
         return true
+    }
+
+    /**
+     * F-VC59-A: Desktop 3.18.1's `J2`/`X2` attachment schemas — `target` MUST be
+     * `{rowId: int ≥ 0, entityId: string min(1)}` and `attachmentIndex` MUST be an
+     * int ≥ 0 (both required, `.strict()`).
+     */
+    private fun attachmentTargetValid(params: JsonObject?): Boolean {
+        if (params == null) return false
+        val target = params["target"] as? JsonObject ?: return false
+        val rowId = (target["rowId"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return false
+        if (rowId < 0) return false
+        val entityId = (target["entityId"] as? JsonPrimitive)?.content ?: return false
+        if (entityId.length < 1) return false
+        val idx = (params["attachmentIndex"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return false
+        return idx >= 0
     }
 
     /** Emit Desktop 3.18.1's sticky `pendingBridgeInvalidation` TWICE (bD paired + onSendReady). */
@@ -4586,6 +4612,11 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
             }
             "conversationAttachmentStatV4" -> {
                 val params = argAsObject(arg)
+                if (script.strictDesktop3181 && !attachmentTargetValid(params)) {
+                    respondError(id, "[{\"expected\":\"object\",\"code\":\"invalid_type\",\"path\":[\"target\"]}]")
+                    return
+                }
+                params?.let { synchronized(script.observedAttachmentTargetCalls) { script.observedAttachmentTargetCalls.add(it) } }
                 val ref = params?.str("ref")
                 val att = synchronized(committedAttachments) { committedAttachments[ref] }
                 if (ref == null || att == null) {
@@ -4599,6 +4630,11 @@ private fun scriptableObject(id: Int, scripted: JsonObject?, label: String) {
             }
             "conversationAttachmentReadV4" -> {
                 val params = argAsObject(arg)
+                if (script.strictDesktop3181 && !attachmentTargetValid(params)) {
+                    respondError(id, "[{\"expected\":\"object\",\"code\":\"invalid_type\",\"path\":[\"target\"]}]")
+                    return
+                }
+                params?.let { synchronized(script.observedAttachmentTargetCalls) { script.observedAttachmentTargetCalls.add(it) } }
                 val ref = params?.str("ref")
                 val att = synchronized(committedAttachments) { committedAttachments[ref] }
                 if (ref == null || att == null) {

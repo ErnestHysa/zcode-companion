@@ -1156,18 +1156,20 @@ private fun ConversationRoute(
             target?.first?.let { ws -> runCatching { container.hub.phase9().gitSummary(ws) }.getOrNull() }
         },
         // Phase 3D (A3.1): in-conversation attachment previews off the read channel.
-        loadAttachment = { att ->
-            state.task?.taskId?.let { container.conversationPort.fetchAttachmentPreview(it, att.ref) }
+        // F-VC59-A: the OWNING row's identity rides along — Desktop 3.18.1's
+        // conversation-scoped attachment reads require `target` + `attachmentIndex`.
+        loadAttachment = { att, rowId, entityId ->
+            state.task?.taskId?.let { container.conversationPort.fetchAttachmentPreview(it, att.ref, rowId, entityId, att.attachmentIndex) }
         },
         // G28 (vc51 Phase 4D): thumbnails open the zoom viewer; PDF/video chips hand
         // off to the system viewer (the onOpenArtifact external-open pattern).
         onOpenAttachment = { att -> attachmentViewerTarget = att },
-        onOpenAttachmentExternally = { att ->
+        onOpenAttachmentExternally = { att, rowId, entityId ->
             val taskId = state.task?.taskId
             if (taskId != null) {
                 scope.launch {
                 val result = runCatching {
-                    container.conversationPort.fetchAttachment(taskId, att.ref, null, null, null)
+                    container.conversationPort.fetchAttachment(taskId, att.ref, rowId, entityId, att.attachmentIndex)
                 }.getOrNull()
                 val file = result?.file
                 if (file == null) {

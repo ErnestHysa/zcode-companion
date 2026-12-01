@@ -64,7 +64,7 @@ import com.zcode.android.features.conversation.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zcode.android.core.ui.components.AttentionStrip
-import com.zcode.android.core.ui.components.ConnectionStatusLine
+import com.zcode.android.core.ui.components.connectionPhaseLabel
 import com.zcode.android.core.ui.components.SkeletonBar
 import com.zcode.android.core.ui.components.StatusTone
 import com.zcode.android.domain.model.ConversationRow
@@ -151,11 +151,16 @@ fun ConversationScreen(
     // ---- Phase 3C/3D: tool-output slice, session strip, attachment previews ----
     toolOutputProvider: (suspend (ConversationRow.ToolCall) -> String?)? = null,
     sessionStatusProvider: suspend () -> com.zcode.android.domain.model.GitSummary? = { null },
-    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta) -> ByteArray?)? = null,
+    /**
+     * F-VC59-A: the loader now RECEIVES the owning row's identity (rowId + wire entityId)
+     * — Desktop 3.18.1's conversation-scoped attachment reads require the `target` +
+     * `attachmentIndex` pair, which only the row can supply.
+     */
+    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> ByteArray?)? = null,
     /** G28 (vc51 Phase 4D): tap-to-zoom on inbound image thumbnails. */
     onOpenAttachment: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
-    /** G28: PDF/video chips hand off to an external viewer. */
-    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
+    /** G28: PDF/video chips hand off to an external viewer (row identity carried for the target pair). */
+    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> Unit)? = null,
     // ---- Phase 4A (E3.2+I1+N5): flag-gated row actions over the proven wire ----
     onRetryTurn: (rowId: Long, entityId: String) -> Unit = { _, _ -> },
     onForkAssistant: (rowId: Long, entityId: String) -> Unit = { _, _ -> },
@@ -289,12 +294,32 @@ fun ConversationScreen(
         // status-bar inset: the header floated a whole status bar (~53dp on a cutout
         // device) below where every other screen's title sits.
         topBar = {
+            // F-VC59-B (vc59 field round — "it says 'con…'"): the connection/task status
+            // moved INTO the top bar's subtitle where it owns the full title width — the
+            // old slot split the row against the config chip (≤200dp) + Context + Find,
+            // leaving the status ~20dp ("Connected" → "con…"). The grammar (dot/spinner
+            // + label) is preserved via `subtitleProgress`; the session bar below is now
+            // chips-only (~44dp — the timeline gains the difference).
             ZCodeTopBar(
                 // N-BM-2 (pass-0 Phase 5): the unscripted child carries its session's
                 // identity — the task title wins when the session has one.
                 title = state.task?.title
                     ?: state.unscriptedTitle
                     ?: stringResource(R.string.conv_default_title),
+                subtitle = listOfNotNull(
+                    connectionPhaseLabel(phase),
+                    com.zcode.android.features.conversation.sessionBarStatusLabel(
+                        state.taskState,
+                        state.sessionState?.control?.phase,
+                    ),
+                    GoalState.turnKindLabel(state.sessionState?.control?.activeWorks?.firstOrNull()?.kind),
+                ).joinToString(" · "),
+                subtitleTestTag = "conversation_status_line",
+                subtitleProgress = phase == ConnectionPhase.RECOVERING ||
+                    phase == ConnectionPhase.RECONNECTING ||
+                    phase == ConnectionPhase.CONNECTING ||
+                    phase == ConnectionPhase.AUTHENTICATING ||
+                    phase == ConnectionPhase.PAIRING,
                 onBack = attemptBack,
                 backTestTag = "conversation_back",
                 titleTestTag = "conversation_title",
@@ -333,7 +358,6 @@ fun ConversationScreen(
             val findActiveRowId = findMatches.getOrNull(findActive.coerceIn(0, (findMatches.size - 1).coerceAtLeast(0)))?.rowId
             Header(
                 state = state,
-                phase = phase,
                 blocked = blocked,
                 findOpen = findOpen,
                 onToggleFind = { findOpen = !findOpen; if (!findOpen) { findQuery = ""; findActive = 0 } },
@@ -757,7 +781,6 @@ fun ConversationScreen(
 @Composable
 private fun Header(
     state: ConversationUiState,
-    phase: ConnectionPhase,
     /** U8: a blocking card is open — the context panels yield their room (approval first). */
     @Suppress("UNUSED_PARAMETER") blocked: Boolean = false,
     /** G5 (vc51): find-in-conversation — the open affordance + two-way toggle. */
@@ -824,6 +847,11 @@ private fun Header(
     //      share and fill=true gives the status its whole remainder back),
     //  (c) the bar is height-capped as a hard safety net — a layout fault can never
     //      again turn a one-row bar into half the screen.
+    //
+    // F-VC59-B (vc59 field round — "it says 'con…'"): the status moved to the TOP BAR
+    // subtitle (full title width — never truncated) and this bar is now CHIPS-ONLY
+    // (~44dp): the config chip absorbs squeeze with its own ellipsis and the timeline
+    // gains the status row's height back.
     val config = state.sessionState?.config
     var configExpanded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     // G66: the error card's Switch-model request expands the chip row in place.
@@ -844,25 +872,6 @@ private fun Header(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.weight(1f, fill = true)) {
-            ConnectionStatusLine(
-                phase = phase,
-                // D2: the progress label is TURN-KIND-AWARE — control.activeWorks[].kind
-                // (compacting / verifying goal / running subagents…) refines "Running".
-                // N-BF-2 (vc52 Phase 7): the RUNNING state derives from control.phase
-                // when the live control plane disagrees with the task projection
-                // (Stop → the idle patch restores the task label — see the VM contract).
-                trailing = listOfNotNull(
-                    com.zcode.android.features.conversation.sessionBarStatusLabel(
-                        state.taskState,
-                        state.sessionState?.control?.phase,
-                    ),
-                    GoalState.turnKindLabel(state.sessionState?.control?.activeWorks?.firstOrNull()?.kind),
-                )
-                    .joinToString(" · ").ifEmpty { null },
-                modifier = Modifier.fillMaxWidth().testTag("conversation_status_line"),
-            )
-        }
         if (config != null) {
             ZCodeChip(
                 onClick = { configExpanded = !configExpanded },
@@ -875,8 +884,12 @@ private fun Header(
                 ).joinToString(" · "),
                 testTag = "conv_session_config",
                 contentDescription = stringResource(com.zcode.android.features.conversation.R.string.mode_a11y, config.mode),
-                modifier = Modifier.widthIn(max = 200.dp),
+                modifier = Modifier
+                    .weight(1f, fill = true)
+                    .widthIn(max = 240.dp),
             )
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         ZCodeChip(
             onClick = { contextSheet = true },
@@ -1011,11 +1024,16 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
     onOpenTurnChanges: (ConversationRow.TurnHeader) -> Unit = {},
     onEditRow: ((ConversationRow.UserInput) -> Unit)? = null,
     toolOutputProvider: (suspend (ConversationRow.ToolCall) -> String?)? = null,
-    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta) -> ByteArray?)? = null,
+    /**
+     * F-VC59-A: the loader now RECEIVES the owning row's identity (rowId + wire entityId)
+     * — Desktop 3.18.1's conversation-scoped attachment reads require the `target` +
+     * `attachmentIndex` pair, which only the row can supply.
+     */
+    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> ByteArray?)? = null,
     /** G28 (vc51 Phase 4D): tap-to-zoom on inbound image thumbnails. */
     onOpenAttachment: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
-    /** G28: PDF/video chips hand off to an external viewer. */
-    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
+    /** G28: PDF/video chips hand off to an external viewer (row identity carried for the target pair). */
+    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> Unit)? = null,
     rowActions: RowActionCallbacks = RowActionCallbacks(),
     /** A3.11 (Phase 5B): the rewind preview loader threaded to the turn card. */
     rewindPreviewProvider: (suspend (rowId: Long, entityId: String) -> com.zcode.android.domain.model.RewindPreview?)? = null,
@@ -1499,11 +1517,16 @@ private fun TimelineRow(
     onOpenTurnChanges: (ConversationRow.TurnHeader) -> Unit = {},
     onEditRow: ((ConversationRow.UserInput) -> Unit)? = null,
     toolOutputProvider: (suspend (ConversationRow.ToolCall) -> String?)? = null,
-    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta) -> ByteArray?)? = null,
+    /**
+     * F-VC59-A: the loader now RECEIVES the owning row's identity (rowId + wire entityId)
+     * — Desktop 3.18.1's conversation-scoped attachment reads require the `target` +
+     * `attachmentIndex` pair, which only the row can supply.
+     */
+    loadAttachment: (suspend (ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> ByteArray?)? = null,
     /** G28 (vc51 Phase 4D): tap-to-zoom on inbound image thumbnails. */
     onOpenAttachment: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
-    /** G28: PDF/video chips hand off to an external viewer. */
-    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta) -> Unit)? = null,
+    /** G28: PDF/video chips hand off to an external viewer (row identity carried for the target pair). */
+    onOpenAttachmentExternally: ((ConversationRow.UserInput.AttachmentMeta, rowId: Long, entityId: String?) -> Unit)? = null,
     rowActions: RowActionCallbacks = RowActionCallbacks(),
     /** A3.11 (Phase 5B): the rewind preview loader threaded to the turn card. */
     rewindPreviewProvider: (suspend (rowId: Long, entityId: String) -> com.zcode.android.domain.model.RewindPreview?)? = null,
@@ -1522,9 +1545,15 @@ private fun TimelineRow(
         is ConversationRow.UserInput -> YouBlock(
             text = row.text,
             attachments = row.attachments,
-            loadAttachment = loadAttachment,
+            // F-VC59-A: bind the OWNING row's identity into the loader/external handoff —
+            // the conversation-scoped attachment reads need `target` + `attachmentIndex`.
+            loadAttachment = loadAttachment?.let { cb ->
+                { att: ConversationRow.UserInput.AttachmentMeta -> cb(att, row.rowId, row.base.entityId) }
+            },
             onOpenAttachment = onOpenAttachment,
-            onOpenAttachmentExternally = onOpenAttachmentExternally,
+            onOpenAttachmentExternally = onOpenAttachmentExternally?.let { cb ->
+                { att: ConversationRow.UserInput.AttachmentMeta -> cb(att, row.rowId, row.base.entityId) }
+            },
             findQuery = findQuery,
             findActive = findActive,
             createdAtMs = row.base.createdAt,

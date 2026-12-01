@@ -90,7 +90,20 @@ sealed class ConversationRow {
     override val createdAtSeq: Long get() = base.createdAtSeq
 
         data class OriginMeta(val backgroundSource: String?, val workId: String?, val senderSessionId: String?, val senderLabel: String?)
-        data class AttachmentMeta(val ref: String, val fileName: String, val mime: String, val bytes: Long, val previewRef: String?)
+
+        /**
+         * F-VC59-A: [attachmentIndex] is the attachment's position within the row —
+         * Desktop 3.18.1 requires `attachmentIndex` paired with `target` on the
+         * conversation-scoped attachment reads (`J2`/`X2` schemas).
+         */
+        data class AttachmentMeta(
+            val ref: String,
+            val fileName: String,
+            val mime: String,
+            val bytes: Long,
+            val previewRef: String?,
+            val attachmentIndex: Int = 0,
+        )
 
         companion object { const val KIND = "userInput" }
     }
@@ -408,13 +421,17 @@ sealed class ConversationRow {
                     sourceCommandId = obj.strOrNull("sourceCommandId"),
                     attachments = (obj["attachments"] as? JsonArray)
                         ?.mapNotNull { it as? JsonObject }
-                        ?.map { a ->
+                        ?.mapIndexed { index, a ->
                             UserInput.AttachmentMeta(
                                 ref = a.string("ref"),
                                 fileName = a.string("fileName"),
                                 mime = a.string("mime"),
                                 bytes = a.long("bytes"),
                                 previewRef = a.strOrNull("previewRef"),
+                                // F-VC59-A: the attachment's position in the row — Desktop
+                                // 3.18.1 requires `attachmentIndex` alongside `target` on
+                                // conversationAttachmentReadV4/StatV4 (J2/X2 schemas).
+                                attachmentIndex = index,
                             )
                         }
                         ?: emptyList(),

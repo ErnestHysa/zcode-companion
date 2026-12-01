@@ -166,8 +166,11 @@ class TimelineCallbackWiringTest {
                     onAnswer = { _, _, _, _ -> },
                     onSendQueuedNow = {},
                     onEditQueueItem = { _, _ -> },
-                    loadAttachment = { null },
+                    // A LOADED thumbnail (the tap-to-zoom scenario): a FAILED load lands
+                    // on the tap-to-retry face instead — that contract is F-P11-A's.
+                    loadAttachment = { _, _, _ -> byteArrayOf(1, 2, 3, 4) },
                     onOpenAttachment = { opened = it },
+                    onOpenAttachmentExternally = { _, _, _ -> },
                 )
             }
         }
@@ -175,6 +178,56 @@ class TimelineCallbackWiringTest {
         rule.onNodeWithTag("row_attachment_img-1").performClick()
         rule.waitForIdle()
         assertEquals("thumbnail tap never reached onOpenAttachment (dropped at a call site)", "img-1", opened?.ref)
+    }
+
+    /**
+     * F-VC59-A (vc59 field round — the "couldn't load, retry" photo chip): the loader
+     * must RECEIVE the owning row's identity. Desktop 3.18.1's conversation-scoped
+     * attachment reads require `target {rowId, entityId}` + `attachmentIndex`, and the
+     * pre-fix call chain dropped all three at the timeline — every preview answered the
+     * strict Zod fault `path:["target"]` forever while the agent still saw the photo.
+     * Pinned: the loader is invoked with (att, rowId, entityId) + the decoder-stamped
+     * attachmentIndex of the tapped chip.
+     */
+    @Test
+    fun `F-VC59-A - the attachment loader receives the owning row identity and index`() {
+        var loaderCall: Triple<ConversationRow.UserInput.AttachmentMeta, Long, String?>? = null
+        rule.setContent {
+            ZCodeTheme {
+                ConversationScreen(
+                    state = attachmentState(),
+                    phase = ConnectionPhase.CONNECTED,
+                    onBack = {},
+                    onLoadOlder = { _, _ -> },
+                    onDismissHistoryNotice = {},
+                    onRetryOlder = {},
+                    onDraftChange = {},
+                    onSend = { _, _, _ -> },
+                    onStop = {},
+                    onRetrySend = {},
+                    onDismissSendNotice = {},
+                    onAnswer = { _, _, _, _ -> },
+                    onSendQueuedNow = {},
+                    onEditQueueItem = { _, _ -> },
+                    loadAttachment = { att, rowId, entityId ->
+                        loaderCall = Triple(att, rowId, entityId)
+                        null
+                    },
+                    onOpenAttachmentExternally = { _, _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("row_attachment_img-1").assertExists()
+        rule.waitForIdle()
+        // The chip composes its loader eagerly (thumbnail production) — the call must
+        // already carry the row identity.
+        val call = loaderCall
+        assertTrue("loader never received the row identity", call != null)
+        assertEquals("img-1", call!!.first.ref)
+        assertEquals(1L, call.second)
+        assertEquals(null, call.third)
+        assertEquals(0, call.first.attachmentIndex)
     }
 
     // --------------------------------------------- 3. behavior: rewind sheet faces

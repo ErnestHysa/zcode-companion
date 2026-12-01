@@ -61,7 +61,13 @@ class AttachmentPreviewQualityWireTest {
     fun `preview source answers the chunked verdict for a mobile client`() {
         val tools = connect()
         runBlocking {
-            assertEquals("chunked", tools.attachmentPreviewSourceKind("synth-task-1", "mock-attachment-1"))
+            assertEquals(
+                "chunked",
+                tools.attachmentPreviewSourceKind(
+                    "synth-task-1", "mock-attachment-1",
+                    attachmentIndex = 0, targetRowId = 1, targetEntityId = "entity-1",
+                ),
+            )
         }
     }
 
@@ -69,7 +75,11 @@ class AttachmentPreviewQualityWireTest {
     fun `preview-quality fetch streams the full attachment over the conversation channel`() {
         val tools = connect()
         runBlocking {
-            val bytes = tools.attachmentPreviewQuality("synth-task-1", "mock-attachment-1")
+            // F-VC59-A: target + attachmentIndex now ride the conversation-scoped read.
+            val bytes = tools.attachmentPreviewQuality(
+                "synth-task-1", "mock-attachment-1",
+                targetRowId = 1, targetEntityId = "entity-1", attachmentIndex = 0,
+            )
             assertTrue(bytes != null && bytes.isNotEmpty())
             // the mock's scripted PNG, delivered whole (PNG magic)
             assertEquals(0x89.toByte(), bytes[0])
@@ -84,8 +94,12 @@ class AttachmentPreviewQualityWireTest {
         val tools = connect()
         runBlocking {
             assertNull(
-                runCatching { tools.attachmentPreviewQuality("synth-task-1", "no-such-ref") }
-                    .getOrNull(),
+                runCatching {
+                    tools.attachmentPreviewQuality(
+                        "synth-task-1", "no-such-ref",
+                        targetRowId = 1, targetEntityId = "entity-1", attachmentIndex = 0,
+                    )
+                }.getOrNull(),
             )
         }
     }

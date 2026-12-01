@@ -261,31 +261,41 @@ interface V4Plane {
 
     // ---- G16 (vc51 Phase 4D): the attachment PREVIEW-SOURCE + conversation-scoped words.
 
-    /** `attachmentPreviewSourceV4` → `{kind:"chunked"}` | `{kind:"local_path", path}`. */
+    /** `attachmentPreviewSourceV4` → `{kind:"chunked"}` | `{kind:"local_path", path}`.
+     *  F-VC59-A: target + attachmentIndex ride together when the row identity is known
+     *  (Desktop `K2` schema pairs them; mobile clients short-circuit to "chunked"). */
     suspend fun attachmentPreviewSource(
         sessionId: String,
         ref: String,
         attachmentIndex: Int? = null,
+        targetRowId: Long? = null,
+        targetEntityId: String? = null,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): JsonObject
 
-    /** `conversationAttachmentStatV4` — the conversation-scoped stat (mediaType/totalBytes). */
+    /** `conversationAttachmentStatV4` — the conversation-scoped stat (mediaType/totalBytes).
+     *  F-VC59-A: Desktop 3.18.1's `X2` schema REQUIRES `target` + `attachmentIndex`. */
     suspend fun conversationAttachmentStat(
         sessionId: String,
         ref: String,
-        attachmentIndex: Int? = null,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): JsonObject
 
-    /** `conversationAttachmentReadV4` — the conversation-scoped chunk read (preview budget). */
+    /** `conversationAttachmentReadV4` — the conversation-scoped chunk read (preview budget).
+     *  F-VC59-A: Desktop 3.18.1's `J2` schema REQUIRES `target` + `attachmentIndex`. */
     suspend fun conversationAttachmentRead(
         sessionId: String,
         ref: String,
         offset: Long,
         limit: Int,
-        attachmentIndex: Int? = null,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): JsonObject
@@ -1399,18 +1409,21 @@ internal class ChannelV4Plane(
         workspaceIdentity: String?,
     ): JsonObject {
         val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
+        // F-VC59-A: Desktop 3.18.1's `q2` superRefine REQUIRES target and attachmentIndex
+        // TOGETHER (either both present or both absent) — emit them strictly as a pair.
+        val hasTarget = targetRowId != null && !targetEntityId.isNullOrBlank()
         val params = buildJsonObject {
             put("workspacePath", JsonPrimitive(wp ?: ""))
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
-            if (targetRowId != null && targetEntityId != null) {
+            if (hasTarget) {
                 put("target", buildJsonObject {
                     put("rowId", JsonPrimitive(targetRowId))
                     put("entityId", JsonPrimitive(targetEntityId))
                 })
+                put("attachmentIndex", JsonPrimitive(attachmentIndex ?: 0))
             }
-            attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
             put("offset", JsonPrimitive(offset))
             put("limit", JsonPrimitive(limit))
         }
@@ -1424,25 +1437,41 @@ internal class ChannelV4Plane(
         sessionId: String,
         ref: String,
         attachmentIndex: Int?,
+        targetRowId: Long?,
+        targetEntityId: String?,
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
         val (wp, wi) = resolveSessionWorkspace(sessionId, workspacePath, workspaceIdentity)
+        // F-VC59-A: `K2` pairs target + attachmentIndex — emit both or neither.
+        val hasTarget = targetRowId != null && !targetEntityId.isNullOrBlank()
         val params = buildJsonObject {
             put("workspacePath", JsonPrimitive(wp ?: ""))
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
-            attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
+            if (hasTarget) {
+                put("target", buildJsonObject {
+                    put("rowId", JsonPrimitive(targetRowId))
+                    put("entityId", JsonPrimitive(targetEntityId))
+                })
+                put("attachmentIndex", JsonPrimitive(attachmentIndex ?: 0))
+            }
         }
         return v4CallObject("attachmentPreviewSourceV4", params)
     }
 
-    /** `conversationAttachmentStatV4` — the conversation-scoped stat (mediaType/totalBytes). */
+    /** `conversationAttachmentStatV4` — the conversation-scoped stat (mediaType/totalBytes).
+     *  F-VC59-A: Desktop 3.18.1's `X2` schema REQUIRES `target` + `attachmentIndex` —
+     *  both always emitted (the vc59 field round: their absence answered the strict
+     *  Zod fault `[{"expected":"object","code":"invalid_type","path":["target"]}]` and
+     *  every attachment preview died as "couldn't load, retry"). */
     suspend fun conversationAttachmentStat(
         sessionId: String,
         ref: String,
-        attachmentIndex: Int?,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
@@ -1452,18 +1481,25 @@ internal class ChannelV4Plane(
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
-            attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
+            put("target", buildJsonObject {
+                put("rowId", JsonPrimitive(targetRowId))
+                put("entityId", JsonPrimitive(targetEntityId))
+            })
+            put("attachmentIndex", JsonPrimitive(attachmentIndex))
         }
         return v4CallObject("conversationAttachmentStatV4", params)
     }
 
-    /** `conversationAttachmentReadV4` — the conversation-scoped chunk read (preview budget). */
+    /** `conversationAttachmentReadV4` — the conversation-scoped chunk read (preview budget).
+     *  F-VC59-A: Desktop 3.18.1's `J2` schema REQUIRES `target` + `attachmentIndex`. */
     suspend fun conversationAttachmentRead(
         sessionId: String,
         ref: String,
         offset: Long,
         limit: Int,
-        attachmentIndex: Int?,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String?,
         workspaceIdentity: String?,
     ): JsonObject {
@@ -1473,7 +1509,11 @@ internal class ChannelV4Plane(
             wi?.let { put("workspaceIdentity", JsonPrimitive(it)) }
             put("sessionId", JsonPrimitive(sessionId))
             put("ref", JsonPrimitive(ref))
-            attachmentIndex?.let { put("attachmentIndex", JsonPrimitive(it)) }
+            put("target", buildJsonObject {
+                put("rowId", JsonPrimitive(targetRowId))
+                put("entityId", JsonPrimitive(targetEntityId))
+            })
+            put("attachmentIndex", JsonPrimitive(attachmentIndex))
             put("offset", JsonPrimitive(offset))
             put("limit", JsonPrimitive(limit))
         }

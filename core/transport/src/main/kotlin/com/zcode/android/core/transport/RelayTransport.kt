@@ -1912,27 +1912,33 @@ class RelayTransport(
         sessionId: String,
         ref: String,
         attachmentIndex: Int?,
+        targetRowId: Long?,
+        targetEntityId: String?,
         workspacePath: String?,
         workspaceIdentity: String?,
-    ): JsonObject = plane.attachmentPreviewSource(sessionId, ref, attachmentIndex, workspacePath, workspaceIdentity)
+    ): JsonObject = plane.attachmentPreviewSource(sessionId, ref, attachmentIndex, targetRowId, targetEntityId, workspacePath, workspaceIdentity)
 
     override suspend fun conversationAttachmentStat(
         sessionId: String,
         ref: String,
-        attachmentIndex: Int?,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String?,
         workspaceIdentity: String?,
-    ): JsonObject = plane.conversationAttachmentStat(sessionId, ref, attachmentIndex, workspacePath, workspaceIdentity)
+    ): JsonObject = plane.conversationAttachmentStat(sessionId, ref, targetRowId, targetEntityId, attachmentIndex, workspacePath, workspaceIdentity)
 
     override suspend fun conversationAttachmentRead(
         sessionId: String,
         ref: String,
         offset: Long,
         limit: Int,
-        attachmentIndex: Int?,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         workspacePath: String?,
         workspaceIdentity: String?,
-    ): JsonObject = plane.conversationAttachmentRead(sessionId, ref, offset, limit, attachmentIndex, workspacePath, workspaceIdentity)
+    ): JsonObject = plane.conversationAttachmentRead(sessionId, ref, offset, limit, targetRowId, targetEntityId, attachmentIndex, workspacePath, workspaceIdentity)
     override suspend fun setThoughtLevel(workspacePath: String?, workspaceIdentity: String?, sessionId: String, thoughtLevel: String, expectedRevision: Long?): JsonObject = plane.setThoughtLevel(workspacePath, workspaceIdentity, sessionId, thoughtLevel, expectedRevision)
     override suspend fun createScratchWorkspace(name: String): JsonObject = plane.createScratchWorkspace(name)
     override suspend fun channelCall(channelName: String, method: String, arg: RpcValue, timeoutMs: Long): RpcValue = plane.channelCall(channelName, method, arg, timeoutMs)

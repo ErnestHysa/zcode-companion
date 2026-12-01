@@ -383,10 +383,12 @@ class Phase9Tools(private val transport: AppTransport) {
         sessionId: String,
         ref: String,
         attachmentIndex: Int? = null,
+        targetRowId: Long? = null,
+        targetEntityId: String? = null,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): String = try {
-        transport.attachmentPreviewSource(sessionId, ref, attachmentIndex, workspacePath, workspaceIdentity)
+        transport.attachmentPreviewSource(sessionId, ref, attachmentIndex, targetRowId, targetEntityId, workspacePath, workspaceIdentity)
             .strOrNull("kind") ?: "chunked"
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
@@ -403,8 +405,10 @@ class Phase9Tools(private val transport: AppTransport) {
     suspend fun attachmentPreviewQuality(
         sessionId: String,
         ref: String,
+        targetRowId: Long,
+        targetEntityId: String,
+        attachmentIndex: Int,
         maxBytes: Int = 4 * 1024 * 1024,
-        attachmentIndex: Int? = null,
         workspacePath: String? = null,
         workspaceIdentity: String? = null,
     ): ByteArray? {
@@ -413,7 +417,7 @@ class Phase9Tools(private val transport: AppTransport) {
         while (out.size() < maxBytes) {
             val limit = minOf(AttachmentLimits.CHUNK_MAX_BYTES, maxBytes - out.size())
             val raw = transport.conversationAttachmentRead(
-                sessionId, ref, offset, limit, attachmentIndex, workspacePath, workspaceIdentity,
+                sessionId, ref, offset, limit, targetRowId, targetEntityId, attachmentIndex, workspacePath, workspaceIdentity,
             )
             val result = V4Attachment.ReadResult.decode(raw)
             val chunk = runCatching { java.util.Base64.getDecoder().decode(result.dataBase64) }.getOrNull() ?: return null

@@ -478,8 +478,19 @@ interface ConversationPort {
      * Phase 3D (A3.1): a bounded preview read of the row's own attachment (thumbnails
      * render in-conversation; the phone sent images it could never see again). Null =
      * refused/unavailable (INV-11: the chip still renders).
+     *
+     * F-VC59-A: [targetRowId]/[targetEntityId]/[attachmentIndex] are the OWNING row's
+     * identity — Desktop 3.18.1's conversation-scoped attachment reads require the
+     * `target` + `attachmentIndex` pair on the wire; without them every preview
+     * answered the strict-schema fault and rendered "couldn't load, retry" forever.
      */
-    suspend fun fetchAttachmentPreview(taskId: String, ref: String): ByteArray? = null
+    suspend fun fetchAttachmentPreview(
+        taskId: String,
+        ref: String,
+        targetRowId: Long,
+        targetEntityId: String?,
+        attachmentIndex: Int,
+    ): ByteArray? = null
 
     data class TurnChangesResult(
         val changes: com.zcode.android.domain.model.TurnFileChanges?,

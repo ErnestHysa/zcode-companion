@@ -859,18 +859,46 @@ class DefaultConversationPort(
             null
         }
 
-    override suspend fun fetchAttachmentPreview(taskId: String, ref: String): ByteArray? =
+    override suspend fun fetchAttachmentPreview(
+        taskId: String,
+        ref: String,
+        targetRowId: Long,
+        targetEntityId: String?,
+        attachmentIndex: Int,
+    ): ByteArray? =
         try {
             // G16 (vc51 Phase 4D): preview quality rides the conversation-scoped channel
             // (an 8× budget; the previewSource verdict gates the strategy and the shipped
             // host answers "chunked" for a mobile client). A refused leg degrades to the
             // §23.2 first-chunk thumbnail path (INV-11).
+            //
+            // F-VC59-A: the conversation-scoped channel REQUIRES the row's
+            // `target` + `attachmentIndex` pair — without them Desktop 3.18.1 answers
+            // `[{"expected":"object","code":"invalid_type","path":["target"]}]` and the
+            // chip shows "couldn't load, retry" forever. Rows WITHOUT a wire entityId
+            // (untargetable) fall back to the §23.2 first-chunk path.
             val target = hub.workspaceTargetForTask(taskId)
             val tools = hub.phase9()
-            if (tools.attachmentPreviewSourceKind(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second) == "chunked") {
-                tools.attachmentPreviewQuality(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second)
+            val targetable = targetEntityId?.trim()?.isNotEmpty() == true
+            if (targetable && tools.attachmentPreviewSourceKind(
+                    taskId, ref, attachmentIndex = attachmentIndex,
+                    targetRowId = targetRowId, targetEntityId = targetEntityId,
+                    workspacePath = target?.first, workspaceIdentity = target?.second,
+                ) == "chunked"
+            ) {
+                tools.attachmentPreviewQuality(
+                    taskId, ref,
+                    targetRowId = targetRowId, targetEntityId = targetEntityId!!, attachmentIndex = attachmentIndex,
+                    workspacePath = target?.first, workspaceIdentity = target?.second,
+                )
             } else {
-                tools.attachmentPreview(taskId, ref, workspacePath = target?.first, workspaceIdentity = target?.second)
+                tools.attachmentPreview(
+                    taskId, ref,
+                    targetRowId = if (targetable) targetRowId else null,
+                    targetEntityId = if (targetable) targetEntityId else null,
+                    attachmentIndex = if (targetable) attachmentIndex else null,
+                    workspacePath = target?.first, workspaceIdentity = target?.second,
+                )
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
