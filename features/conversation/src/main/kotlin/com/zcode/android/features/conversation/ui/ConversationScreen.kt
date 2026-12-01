@@ -1085,10 +1085,11 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
     // L7 (Phase 6C): the timeline's render-preparation (the row→entry grouping) is
     // section-scoped — a crash there degrades THIS section to the error card with a
     // Retry while the header and composer stay alive; the stack reaches diagnostics.
+    val nonBlankStreamingKeys = state.streaming.filterValues { it.isNotBlank() }.keys
     androidx.compose.runtime.key(state.rows.size) {
         SectionBoundary(
-            key = state.rows,
-            prepare = { groupTimeline(state.rows) },
+            key = state.rows to nonBlankStreamingKeys,
+            prepare = { groupTimeline(state.rows, streaming = state.streaming) },
             onCrash = onSectionCrash,
         ) { entries ->
     // I2.5: the turn navigator's query map — user inputs in timeline order, with the
@@ -1120,18 +1121,31 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
     // bottom (huge scrollOffset clamps to max scroll, which shows the tail of a
     // viewport-taller growing message; plain scrollToItem(index) shows its top and
     // was why the view kept falling behind during long generations).
-    val followKey = (state.rows.size to state.rows.lastOrNull()?.rowId) to
-        (state.streaming[state.rows.lastOrNull()?.rowId]?.length ?: 0)
+    val isRunActive = state.taskState == TaskStateMachine.State.RUNNING ||
+        state.sessionState?.control?.phase == "running"
+    val hasActiveTailOutput = state.streaming.isNotEmpty() || state.rows.lastOrNull()?.let { tail ->
+        (tail is ConversationRow.AssistantText && tail.state == ConversationRow.TextState.STREAMING) ||
+            (tail is ConversationRow.Reasoning && tail.state == ConversationRow.TextState.STREAMING) ||
+            (tail is ConversationRow.ToolCall && (tail.status == ConversationRow.ToolCallStatus.RUNNING || tail.status == ConversationRow.ToolCallStatus.INPUT_STREAMING))
+    } == true
+    val showLiveThinkingSlot = isRunActive && !hasActiveTailOutput
+
+    val followKey = Triple(
+        state.rows.size to state.rows.lastOrNull()?.rowId,
+        state.streaming.values.sumOf { it.length },
+        showLiveThinkingSlot,
+    )
     LaunchedEffect(followKey) {
-        if (!anchoredToTail && state.rows.isNotEmpty()) {
+        val totalItems = entries.size + (if (showLiveThinkingSlot) 1 else 0)
+        if (!anchoredToTail && totalItems > 0) {
             // F-P35-A: the strip faces left the lazy list — the tail is the last item.
-            listState.scrollToItem(entries.size - 1)
+            listState.scrollToItem(totalItems - 1)
             anchoredToTail = true
             lastKnownCount = state.rows.size
             return@LaunchedEffect
         }
-        if (followBottom && state.rows.isNotEmpty()) {
-            listState.scrollToItem(entries.size - 1, Int.MAX_VALUE / 2)
+        if (followBottom && totalItems > 0) {
+            listState.scrollToItem(totalItems - 1, Int.MAX_VALUE / 2)
         }
         val grew = state.rows.size > lastKnownCount
         if (grew && !followBottom && lastKnownCount > 0) {
@@ -1261,6 +1275,29 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
                         // G66: forwarded — the member cards carry the typed error actions.
                         errorActions = errorActions,
                     )
+                }
+            }
+            if (showLiveThinkingSlot) {
+                item(key = "__live_thinking_slot__", contentType = "liveThinking") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .testTag("conversation_live_thinking"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.75.dp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = stringResource(R.string.row_thinking_live),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -1517,33 +1554,35 @@ private fun TimelineRow(
             // (conversationRowTargetSchema requires a non-empty entityId; a row without
             // one cannot be targeted, so its actions stay withheld).
             val entityId = row.base.entityId
-            AgentProse(
-                text = text,
-                streaming = row.state == ConversationRow.TextState.STREAMING || streamed != null,
-                createdAtMs = row.base.createdAt,
-                canFork = row.base.actions?.canFork == true && entityId != null,
-                canRetry = row.base.actions?.canRetry == true && entityId != null,
-                feedback = row.feedback,
-                onFork = entityId?.let { e -> { rowActions.onForkAssistant(row.rowId, e) } },
-                onRetry = entityId?.let { e -> { rowActions.onRetryTurn(row.rowId, e) } },
-                onFeedback = entityId?.let { e -> { f: String? -> rowActions.onAssistantFeedback(row.rowId, e, f) } },
-            )
-            // I2.8: settled assistant text that mentions generated documents surfaces
-            // the same preview cards the artifact rows get (desktop gZe text detection).
-            if (row.state == ConversationRow.TextState.COMPLETE && streamed == null) {
-                val cards = remember(row.text) { GeneratedArtifactPreview.detectCards(text) }
-                cards.forEachIndexed { i, card ->
-                    val suffix = if (i == 0) "" else "_$i"
-                    val mime = GeneratedArtifactPreview.mimeFor(card.kind)
-                    ArtifactPreviewCard(
-                        rowId = row.rowId,
-                        name = card.path.substringAfterLast('/'),
-                        kind = card.kind,
-                        ref = card.path,
-                        mime = mime,
-                        tagSuffix = suffix,
-                        onOpen = { rowActions.onOpenArtifact(card.path, mime) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AgentProse(
+                    text = text,
+                    streaming = row.state == ConversationRow.TextState.STREAMING || streamed != null,
+                    createdAtMs = row.base.createdAt,
+                    canFork = row.base.actions?.canFork == true && entityId != null,
+                    canRetry = row.base.actions?.canRetry == true && entityId != null,
+                    feedback = row.feedback,
+                    onFork = entityId?.let { e -> { rowActions.onForkAssistant(row.rowId, e) } },
+                    onRetry = entityId?.let { e -> { rowActions.onRetryTurn(row.rowId, e) } },
+                    onFeedback = entityId?.let { e -> { f: String? -> rowActions.onAssistantFeedback(row.rowId, e, f) } },
+                )
+                // I2.8: settled assistant text that mentions generated documents surfaces
+                // the same preview cards the artifact rows get (desktop gZe text detection).
+                if (row.state == ConversationRow.TextState.COMPLETE && streamed == null) {
+                    val cards = remember(row.text) { GeneratedArtifactPreview.detectCards(text) }
+                    cards.forEachIndexed { i, card ->
+                        val suffix = if (i == 0) "" else "_$i"
+                        val mime = GeneratedArtifactPreview.mimeFor(card.kind)
+                        ArtifactPreviewCard(
+                            rowId = row.rowId,
+                            name = card.path.substringAfterLast('/'),
+                            kind = card.kind,
+                            ref = card.path,
+                            mime = mime,
+                            tagSuffix = suffix,
+                            onOpen = { rowActions.onOpenArtifact(card.path, mime) },
+                        )
+                    }
                 }
             }
         }
@@ -1570,7 +1609,19 @@ private fun TimelineRow(
                 },
             )
         }
-        is ConversationRow.Reasoning -> ReasoningRow(row)
+        is ConversationRow.Reasoning -> {
+            val streamed = state.streaming[row.rowId]
+            val text = when {
+                streamed == null -> row.text
+                row.text.endsWith(streamed) -> row.text
+                else -> row.text + streamed
+            }
+            ReasoningRow(
+                row = row,
+                displayText = text,
+                streaming = row.state == ConversationRow.TextState.STREAMING || streamed != null,
+            )
+        }
         is ConversationRow.TurnHeader -> TurnSeparator(
             row,
             onOpenChanges = { onOpenTurnChanges(row) },

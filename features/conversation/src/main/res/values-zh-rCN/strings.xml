@@ -94,6 +94,9 @@
     <string name="row_error">错误</string>
     <string name="row_reasoning_a11y">智能体推理。点按以%1$s。</string>
     <string name="row_thinking">思考中</string>
+    <string name="row_thinking_live">思考中…</string>
+    <string name="row_thought">已思考</string>
+    <string name="row_thought_duration">已思考 · %1$s</string>
     <string name="row_turn">轮次</string>
     <string name="row_unsupported">不支持的条目</string>
     <string name="row_code">代码</string>

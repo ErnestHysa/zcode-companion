@@ -127,9 +127,16 @@ internal fun dayLabel(epochDay: Long, todayEpochDay: Long): String = when (epoch
         .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy"))
 }
 
-fun groupTimeline(rows: List<ConversationRow>): List<TimelineEntry> = groupTimeline(rows, System.currentTimeMillis())
+fun groupTimeline(
+    rows: List<ConversationRow>,
+    streaming: Map<Long, String> = emptyMap(),
+): List<TimelineEntry> = groupTimeline(rows, System.currentTimeMillis(), streaming)
 
-fun groupTimeline(rows: List<ConversationRow>, nowMs: Long): List<TimelineEntry> {
+fun groupTimeline(
+    rows: List<ConversationRow>,
+    nowMs: Long,
+    streaming: Map<Long, String> = emptyMap(),
+): List<TimelineEntry> {
     val out = ArrayList<TimelineEntry>(rows.size + 4)
     val today = nowMs / java.util.concurrent.TimeUnit.DAYS.toMillis(1)
     // N-BK-1(d): ONE header per calendar day — the emitted SET (not a last-day
@@ -139,6 +146,19 @@ fun groupTimeline(rows: List<ConversationRow>, nowMs: Long): List<TimelineEntry>
     var i = 0
     while (i < rows.size) {
         val row = rows[i]
+        // F-VC58-A (Desktop 3.18.1 `v_t` parity): models using encrypted/signed thinking
+        // emit settled reasoning rows with `text == ""` and only an opaque signature.
+        // Desktop suppresses empty settled reasoning rows so users never see an empty
+        // un-openable "THINKING …" block. While streaming, keep the row so live feedback
+        // renders immediately.
+        if (row is ConversationRow.Reasoning &&
+            row.state != ConversationRow.TextState.STREAMING &&
+            row.text.isBlank() &&
+            streaming[row.rowId].isNullOrBlank()
+        ) {
+            i++
+            continue
+        }
         // `createdAt` rides the row's RAW wire object (rowBaseFields, all kinds).
         (row.raw["createdAt"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toDoubleOrNull()?.let { created ->
             val day = created.toLong() / java.util.concurrent.TimeUnit.DAYS.toMillis(1)

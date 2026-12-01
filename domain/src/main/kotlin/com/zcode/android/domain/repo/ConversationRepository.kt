@@ -47,12 +47,13 @@ sealed class ConversationStoreOp {
         val fromRowId: Long,
     ) : ConversationStoreOp()
 
-    /** row.delta text append onto a cached row (delta.ts `row.delta {rowId, append}`). */
+    /** row.delta text append onto a cached row (delta.ts `row.delta {rowId, path, append}`). */
     data class RowTextAppended(
         override val sessionId: SessionId,
         override val logEpoch: String,
         val rowId: Long,
         val append: String,
+        val path: String = "text",
     ) : ConversationStoreOp()
 }
 

@@ -59,7 +59,7 @@ class ConversationRepositoryImpl(
         }
         is ConversationStoreOp.RowTextAppended -> applyGuardedUnit(op) {
             dao.appendText(op.sessionId.raw, op.rowId) { currentJson ->
-                appendTextToJson(currentJson, op.append)
+                appendTextToJson(currentJson, op.append, op.path)
             }
         }
     }
@@ -183,12 +183,27 @@ class ConversationRepositoryImpl(
         else -> emptyList()
     }
 
-    /** row.delta append: patch the `text` string field of the cached row JSON. */
-    private fun appendTextToJson(currentJson: String, append: String): String {
+    /**
+     * F-VC58-A: path-aware `row.delta` append matching Desktop 3.18.1 `Vye` (`appendToRow`):
+     * `"text"` → `text`, `"inputText"` → `inputText`, `"output.text"` → `output.text`,
+     * `"summaryText"` → `summaryText`. Unrecognized paths are safe no-ops and never corrupt `text`.
+     */
+    private fun appendTextToJson(currentJson: String, append: String, path: String = "text"): String {
         val obj = runCatching { jsonParser.parseToJsonElement(currentJson) as? JsonObject }.getOrNull()
             ?: return currentJson
-        val text = (obj["text"] as? JsonPrimitive)?.content ?: return currentJson
-        val patched = JsonObject(obj.toMap() + ("text" to JsonPrimitive(text + append)))
+        val patched = when (path) {
+            "text", "inputText", "summaryText" -> {
+                val existing = (obj[path] as? JsonPrimitive)?.content ?: return currentJson
+                JsonObject(obj.toMap() + (path to JsonPrimitive(existing + append)))
+            }
+            "output.text" -> {
+                val outputObj = obj["output"] as? JsonObject ?: return currentJson
+                val existing = (outputObj["text"] as? JsonPrimitive)?.content ?: return currentJson
+                val patchedOut = JsonObject(outputObj.toMap() + ("text" to JsonPrimitive(existing + append)))
+                JsonObject(obj.toMap() + ("output" to patchedOut))
+            }
+            else -> return currentJson
+        }
         return patched.toString()
     }
 }

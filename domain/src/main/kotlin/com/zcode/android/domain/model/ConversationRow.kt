@@ -436,7 +436,7 @@ sealed class ConversationRow {
                     turnId = turnId,
                     base = base,
                     assistantResponseId = obj.strOrNull("assistantResponseId"),
-                    text = obj.string("text"),
+                    text = obj.strOrNull("text") ?: "",
                     state = TextState.fromWire(obj.strOrNull("state")),
                     durationMs = obj.longOrNull("durationMs"),
                     raw = obj,

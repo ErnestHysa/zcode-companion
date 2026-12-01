@@ -125,6 +125,9 @@
     <string name="row_error">ERROR</string>
     <string name="row_reasoning_a11y">Agent reasoning. Tap to %1$s.</string>
     <string name="row_thinking">THINKING</string>
+    <string name="row_thinking_live">Thinking…</string>
+    <string name="row_thought">Thought</string>
+    <string name="row_thought_duration">Thought · %1$s</string>
     <string name="row_turn">Turn</string>
     <string name="row_unsupported">Unsupported entry</string>
     <string name="row_code">CODE</string>

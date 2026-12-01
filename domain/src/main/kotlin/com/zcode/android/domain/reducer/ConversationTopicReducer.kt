@@ -224,7 +224,7 @@ class ConversationTopicReducer(
                     derived.add(Effect.StreamingTrimmedFrom(op.fromRowId))
                 }
                 is ProjectionOp.RowTextAppended -> {
-                    ops.add(ConversationStoreOp.RowTextAppended(sessionId, epoch, op.rowId, op.append))
+                    ops.add(ConversationStoreOp.RowTextAppended(sessionId, epoch, op.rowId, op.append, op.path))
                     recordStreamingAppend(op)
                         ?.let { derived.add(Effect.StreamingUpserted(it)) }
                 }

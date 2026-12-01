@@ -2,6 +2,7 @@ package com.zcode.android.features.conversation.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -599,51 +600,157 @@ fun toolDurationSeconds(row: ConversationRow.ToolCall): Double? {
     return (e - s) / 1000.0
 }
 
+internal fun formatReasoningDuration(durationMs: Long): String {
+    val totalSec = (durationMs / 1_000L).coerceAtLeast(1L)
+    return if (totalSec < 60L) {
+        "${totalSec}s"
+    } else {
+        val m = totalSec / 60L
+        val s = totalSec % 60L
+        if (s == 0L) "${m}m" else "${m}m ${s}s"
+    }
+}
+
 @Composable
 fun ReasoningRow(
     row: ConversationRow.Reasoning,
     modifier: Modifier = Modifier,
+    displayText: String = row.text,
+    streaming: Boolean = row.state == ConversationRow.TextState.STREAMING,
 ) {
-    // macOS parity: the thinking block streams EXPANDED while the agent is
-    // thinking and collapses to a one-line summary when the block closes.
-    val streaming = row.state == ConversationRow.TextState.STREAMING
+    // F-VC58-A (Desktop 3.18.1 parity):
+    // - Streams EXPANDED with a live spinner while the model is actively thinking.
+    // - Collapses automatically when settled unless the user manually toggled it.
+    // - When expanded, renders FULL selectable + copyable text (no 12-line truncation).
+    // - Shows formatted duration when settled ("Thought · 4s"), or compact "Thinking…"
+    //   when streaming before the first reasoning token arrives.
+    val trimmed = displayText.trim()
+    if (!streaming && trimmed.isEmpty()) return
+
+    var userToggled by rememberSaveable(row.rowId) { mutableStateOf(false) }
     var expanded by rememberSaveable(row.rowId) { mutableStateOf(streaming) }
-    LaunchedEffect(row.state) {
-        if (row.state == ConversationRow.TextState.STREAMING) expanded = true
+    LaunchedEffect(streaming) {
+        if (!userToggled) {
+            expanded = streaming
+        }
+    }
+
+    if (streaming && trimmed.isEmpty()) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+                .testTag("row_reasoning_streaming"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(12.dp),
+                strokeWidth = 1.5.dp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.row_thinking_live),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    val headerLabel = when {
+        streaming -> stringResource(R.string.row_thinking_live)
+        row.durationMs != null && row.durationMs!! > 0L ->
+            stringResource(R.string.row_thought_duration, formatReasoningDuration(row.durationMs!!))
+        else -> stringResource(R.string.row_thought)
     }
     val reasoningWord = stringResource(if (expanded) R.string.a11y_collapse else R.string.a11y_expand)
     val reasoningA11y = stringResource(R.string.row_reasoning_a11y, reasoningWord)
+    val previewLine = trimmed.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .animateCollapse()
-            .clickable { expanded = !expanded }
             .padding(vertical = 2.dp)
-            .testTag("row_reasoning")
-            .semantics(mergeDescendants = true) {
-                contentDescription = reasoningA11y
-            },
+            .testTag("row_reasoning"),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    userToggled = true
+                    expanded = !expanded
+                }
+                .padding(vertical = 4.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = reasoningA11y
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (streaming) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.5.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
-                text = stringResource(R.string.row_thinking),
-                style = MaterialTheme.typography.labelSmall,
+                text = headerLabel,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Icon(
                 imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            if (expanded && trimmed.isNotEmpty()) {
+                CopyIconButton(text = trimmed, tag = "row_reasoning_copy_${row.rowId}")
+            }
+        }
+        if (expanded) {
+            val railColor = MaterialTheme.colorScheme.outlineVariant
+            SelectionContainer(modifier = Modifier.testTag("row_reasoning_selection_${row.rowId}")) {
+                Text(
+                    text = trimmed,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, top = 2.dp, bottom = 4.dp)
+                        .drawBehind {
+                            val strokePx = 2.dp.toPx()
+                            drawLine(
+                                color = railColor,
+                                start = androidx.compose.ui.geometry.Offset(strokePx / 2f, 2.dp.toPx()),
+                                end = androidx.compose.ui.geometry.Offset(strokePx / 2f, size.height - 2.dp.toPx()),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                        .padding(start = 10.dp)
+                        .testTag("row_reasoning_body"),
+                )
+            }
+        } else if (previewLine.isNotEmpty()) {
+            Text(
+                text = previewLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        userToggled = true
+                        expanded = true
+                    }
+                    .padding(bottom = 2.dp),
             )
         }
-        Text(
-            text = if (expanded) row.text else row.text.lineSequence().firstOrNull().orEmpty().ifBlank { "…" },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (expanded) 12 else 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1736,15 +1843,30 @@ private fun MonospaceDetail(label: String, content: String, tag: String? = null)
             .background(LocalZCodeColors.current.codeBg, MaterialTheme.shapes.medium)
             .padding(8.dp),
     ) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = content,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
+            if (content.isNotBlank()) {
+                CopyIconButton(text = content, tag = "monospace_copy_${tag ?: label}")
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        SelectionContainer {
+            Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Text(
+                    text = content,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+                )
+            }
         }
     }
 }
