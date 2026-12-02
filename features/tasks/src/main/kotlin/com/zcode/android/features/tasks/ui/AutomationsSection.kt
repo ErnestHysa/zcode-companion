@@ -471,7 +471,7 @@ private fun AutomationLine(
             }
             a.lastError?.takeIf { it.isNotBlank() }?.let { err ->
                 Text(
-                    stringResource(R.string.automation_last_error, err.take(80)),
+                    stringResource(R.string.automation_last_error, friendlyFaultMessage(err)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
@@ -656,7 +656,7 @@ private fun RunRow(run: AutomationRunRow, onOpen: (() -> Unit)?, onDelete: () ->
             Text(stringResource(statusRes), style = MaterialTheme.typography.labelMedium, color = statusColor)
         }
         run.error?.takeIf { it.isNotBlank() }?.let { err ->
-            Text(err.take(120), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(friendlyFaultMessage(err), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (onOpen != null) {
@@ -705,7 +705,7 @@ private fun OffPeakLine(
             val failureReason = t.failureReason
             if (!failureReason.isNullOrBlank()) {
                 Text(
-                    failureReason,
+                    friendlyFaultMessage(failureReason),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,

@@ -223,7 +223,8 @@ class WorkflowsHubUiTest {
         rule.onNodeWithTag("workflow_delete_confirm").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("workflow_management_error").assertIsDisplayed()
-        rule.onNodeWithText("The desktop refused: not_found").assertExists()
+        rule.onNodeWithText("The desktop refused:", substring = true).assertExists()
+        rule.onNodeWithText("not_found", substring = true).assertDoesNotExist()
     }
 
     @Test

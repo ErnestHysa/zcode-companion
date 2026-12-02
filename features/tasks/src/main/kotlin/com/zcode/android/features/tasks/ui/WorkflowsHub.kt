@@ -82,7 +82,7 @@ fun WorkflowsHub(
     var deleteFor by remember { mutableStateOf<SavedWorkflow?>(null) }
     var renameFor by remember { mutableStateOf<SavedWorkflow?>(null) }
     var moveFor by remember { mutableStateOf<SavedWorkflow?>(null) }
-    var managementError by remember { mutableStateOf<String?>(null) }
+    var managementError by remember { mutableStateOf<WorkflowMgmtError?>(null) }
     // G42-P23: the management copies are captured in composition (stringResource is
     // @Composable — the coroutines use the captured values).
     val managementUnavailableCopy = stringResource(R.string.workflow_management_unavailable)
@@ -144,10 +144,17 @@ fun WorkflowsHub(
             onStart = { taskId, args -> runFor = null; onStartWorkflow(taskId, wf.name, wf.scope, args) },
         )
     }
-    // ---- G42-P23: the management sheets (Delete confirm / Rename dialog / Move sheet) ----
-    managementError?.let {
+    // ---- G42-P23 + VC61-T05: the management sheets (Delete confirm / Rename dialog / Move sheet) ----
+    managementError?.let { err ->
+        val text = when (err) {
+            WorkflowMgmtError.Unavailable -> stringResource(R.string.workflow_management_unavailable)
+            is WorkflowMgmtError.Refused -> stringResource(
+                R.string.workflow_management_refused,
+                com.zcode.android.core.ui.components.friendlyFaultMessage(err.reason),
+            )
+        }
         Text(
-            it,
+            text,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(horizontal = 4.dp).testTag("workflow_management_error"),
@@ -160,16 +167,14 @@ fun WorkflowsHub(
             title = { Text(stringResource(R.string.workflow_delete_title, wf.name)) },
             text = { Text(stringResource(R.string.workflow_delete_body, wf.path)) },
             confirmButton = {
-                val unavailable = stringResource(R.string.workflow_management_unavailable)
-                val refusedFmt = stringResource(R.string.workflow_management_refused, "%1\$s")
                 TextButton(onClick = {
                     val target = wf
                     deleteFor = null
                     hubScope.launch {
                         val result = port.deleteSavedWorkflow(target.name)
                         managementError = when {
-                            result == null -> unavailable
-                            !result.ok -> refusedFmt.replace("%1\$s", result.reason ?: "unknown")
+                            result == null -> WorkflowMgmtError.Unavailable
+                            !result.ok -> WorkflowMgmtError.Refused(result.reason)
                             else -> null
                         }
                         reload()
@@ -197,8 +202,6 @@ fun WorkflowsHub(
                 }
             },
             confirmButton = {
-                val unavailable = stringResource(R.string.workflow_management_unavailable)
-                val refusedFmt = stringResource(R.string.workflow_management_refused, "%1\$s")
                 TextButton(enabled = name.isNotBlank(), onClick = {
                     val target = wf
                     val newDescription = name
@@ -206,8 +209,8 @@ fun WorkflowsHub(
                     hubScope.launch {
                         val result = port.renameSavedWorkflow(target.name, newDescription)
                         managementError = when {
-                            result == null -> unavailable
-                            !result.ok -> refusedFmt.replace("%1\$s", result.reason ?: "unknown")
+                            result == null -> WorkflowMgmtError.Unavailable
+                            !result.ok -> WorkflowMgmtError.Refused(result.reason)
                             else -> null
                         }
                         reload()
@@ -235,16 +238,14 @@ fun WorkflowsHub(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        val unavailable = managementUnavailableCopy
-                                        val refusedFmt = managementRefusedFmt
                                         val target = wf
                                         val wsKey = ws.key
                                         moveFor = null
                                         hubScope.launch {
                                             val result = port.moveSavedWorkflow(target.name, wsKey)
                                             managementError = when {
-                                                result == null -> unavailable
-                                                !result.ok -> refusedFmt.replace("%1\$s", result.reason ?: "unknown")
+                                                result == null -> WorkflowMgmtError.Unavailable
+                                                !result.ok -> WorkflowMgmtError.Refused(result.reason)
                                                 else -> null
                                             }
                                             reload()
@@ -438,4 +439,9 @@ internal fun RunWorkflowSheet(
         Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+private sealed interface WorkflowMgmtError {
+    data object Unavailable : WorkflowMgmtError
+    data class Refused(val reason: String?) : WorkflowMgmtError
 }
