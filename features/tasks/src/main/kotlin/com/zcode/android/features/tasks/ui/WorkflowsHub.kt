@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -416,15 +421,34 @@ internal fun RunWorkflowSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("workflow_no_tasks"),
             )
-        }
-        tasks.forEach { t ->
-            ListItem(
-                headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingContent = { if (targetTaskId == t.taskId) Text("✓", color = MaterialTheme.colorScheme.primary) },
-                modifier = Modifier
-                    .clickable(role = Role.RadioButton) { targetTaskId = t.taskId }
-                    .testTag("workflow_target_${t.taskId}"),
-            )
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            ) {
+                items(tasks.size, key = { tasks[it].taskId }) { idx ->
+                    val t = tasks[idx]
+                    val isPicked = targetTaskId == t.taskId
+                    ListItem(
+                        headlineContent = { Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingContent = {
+                            if (isPicked) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .semantics {
+                                role = Role.RadioButton
+                                selected = isPicked
+                            }
+                            .clickable { targetTaskId = t.taskId }
+                            .testTag("workflow_target_${t.taskId}"),
+                    )
+                }
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),

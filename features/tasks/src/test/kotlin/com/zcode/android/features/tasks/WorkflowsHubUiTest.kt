@@ -1,7 +1,9 @@
 package com.zcode.android.features.tasks
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -234,5 +236,26 @@ class WorkflowsHubUiTest {
         openManageMenu("deploy")
         rule.onNodeWithTag("workflow_menu_move").assertIsNotEnabled()
         rule.onNodeWithTag("workflow_menu_delete").assertIsEnabled()
+    }
+
+    @Test
+    fun `run workflow target picker composes lazily and exposes RadioButton selected semantics`() {
+        val list = SavedWorkflowList(listOf(wf("deploy")), emptyList(), "/ws")
+        val manyTasks = (1..200).map { i ->
+            Task("t$i", "Task $i", TaskStatus.IDLE, WorkspaceIdentityKey("/ws"), i.toLong(), i.toLong())
+        }
+        setContent(list, tasks = manyTasks)
+        rule.onNodeWithTag("workflow_run_deploy").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("workflow_target_t1").assert(androidx.compose.ui.test.isSelected())
+        rule.onNodeWithTag("workflow_target_t2").assert(androidx.compose.ui.test.isNotSelected())
+        rule.onNodeWithTag("workflow_target_t2").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("workflow_target_t2").assert(androidx.compose.ui.test.isSelected())
+        rule.onNodeWithTag("workflow_target_t1").assert(androidx.compose.ui.test.isNotSelected())
+        assertTrue(
+            "LazyColumn should not compose item 200 eagerly",
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag("workflow_target_t200")).fetchSemanticsNodes().isEmpty(),
+        )
     }
 }
