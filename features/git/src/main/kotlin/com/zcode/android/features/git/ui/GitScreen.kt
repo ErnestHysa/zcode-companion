@@ -663,8 +663,15 @@ private fun ChangeCard(
                     .filter { it.section == section }
                     .sortedBy { it.repoRelativePath.ifBlank { it.path } }
                 if (group.isEmpty()) continue
+                val sectionLabel = when (section) {
+                    "unstaged" -> stringResource(R.string.git_section_unstaged)
+                    "untracked" -> stringResource(R.string.git_section_untracked)
+                    "conflicted" -> stringResource(R.string.git_section_conflicted)
+                    "staged" -> stringResource(R.string.git_section_staged)
+                    else -> section.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+                }
                 Text(
-                    section.replaceFirstChar { it.uppercase() },
+                    sectionLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

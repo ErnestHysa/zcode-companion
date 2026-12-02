@@ -11,6 +11,8 @@
     <string name="git_no_textual_diff">No textual diff available (availability: %1$s).</string>
     <string name="git_diff_failed">Could not load diff</string>
     <string name="git_section_unstaged">Unstaged</string>
+    <string name="git_section_untracked">Untracked</string>
+    <string name="git_section_conflicted">Conflicted</string>
     <string name="git_section_staged">Staged</string>
     <string name="git_dirty_marker">"  • dirty"</string>
     <string name="git_tracking">tracking: %1$s</string>
