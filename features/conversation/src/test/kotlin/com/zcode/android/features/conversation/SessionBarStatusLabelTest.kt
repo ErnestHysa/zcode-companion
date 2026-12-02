@@ -47,4 +47,30 @@ class SessionBarStatusLabelTest {
         assertEquals("Running", sessionBarStatusLabel(TaskStateMachine.State.RUNNING, controlPhase = "idle"))
         assertEquals(null, sessionBarStatusLabel(TaskStateMachine.State.UNKNOWN, controlPhase = null))
     }
+
+    @Test
+    fun `VC61-C02 - status and turn-kind resource resolvers cover every known value`() {
+        assertEquals(R.string.status_state_idle, taskStateLabelRes(TaskStateMachine.State.IDLE))
+        assertEquals(R.string.status_state_running, taskStateLabelRes(TaskStateMachine.State.RUNNING))
+        assertEquals(R.string.status_state_running, taskStateLabelRes(TaskStateMachine.State.LOADING))
+        assertEquals(R.string.status_state_waiting, taskStateLabelRes(TaskStateMachine.State.WAITING_FOR_PERMISSION))
+        assertEquals(R.string.status_state_waiting, taskStateLabelRes(TaskStateMachine.State.WAITING_FOR_USER))
+        assertEquals(R.string.status_state_completed, taskStateLabelRes(TaskStateMachine.State.COMPLETED))
+        assertEquals(R.string.status_state_failed, taskStateLabelRes(TaskStateMachine.State.FAILED))
+        assertEquals(R.string.status_state_stopped, taskStateLabelRes(TaskStateMachine.State.CANCELLED))
+        assertEquals(null, taskStateLabelRes(TaskStateMachine.State.UNKNOWN))
+
+        assertEquals(R.string.status_state_running, sessionBarStatusLabelRes(TaskStateMachine.State.COMPLETED, "running"))
+        assertEquals(R.string.status_state_waiting, sessionBarStatusLabelRes(TaskStateMachine.State.WAITING_FOR_USER, "running"))
+        assertEquals(R.string.status_state_completed, sessionBarStatusLabelRes(TaskStateMachine.State.COMPLETED, null))
+
+        assertEquals(R.string.work_kind_generating, turnKindLabelRes("primaryTurn"))
+        assertEquals(R.string.work_kind_running_subagents, turnKindLabelRes("foregroundSubagent"))
+        assertEquals(R.string.work_kind_compacting, turnKindLabelRes("compact"))
+        assertEquals(R.string.work_kind_verifying_goal, turnKindLabelRes("goalVerifier"))
+        assertEquals(R.string.work_kind_continuing_goal, turnKindLabelRes("goalContinuation"))
+        assertEquals(R.string.work_kind_steering, turnKindLabelRes("turnSteer"))
+        assertEquals(null, turnKindLabelRes("futureKind"))
+        assertEquals(null, turnKindLabelRes(null))
+    }
 }

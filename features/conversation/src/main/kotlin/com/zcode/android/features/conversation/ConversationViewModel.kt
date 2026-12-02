@@ -1675,6 +1675,18 @@ fun taskStateLabel(state: TaskStateMachine.State): String? = when (state) {
     TaskStateMachine.State.UNKNOWN -> null
 }
 
+/** VC61-C02: localized string resource for [taskStateLabel]. */
+@androidx.annotation.StringRes
+fun taskStateLabelRes(state: TaskStateMachine.State): Int? = when (state) {
+    TaskStateMachine.State.IDLE -> R.string.status_state_idle
+    TaskStateMachine.State.RUNNING, TaskStateMachine.State.LOADING -> R.string.status_state_running
+    TaskStateMachine.State.WAITING_FOR_PERMISSION, TaskStateMachine.State.WAITING_FOR_USER -> R.string.status_state_waiting
+    TaskStateMachine.State.COMPLETED -> R.string.status_state_completed
+    TaskStateMachine.State.FAILED -> R.string.status_state_failed
+    TaskStateMachine.State.CANCELLED -> R.string.status_state_stopped
+    TaskStateMachine.State.UNKNOWN -> null
+}
+
 /**
  * N-BF-2 (vc52 Phase 7) — CONTRACT, decided 2026-11-09 from the desktop: the
  * session bar's running label derives from `control.phase` when the LIVE control
@@ -1696,4 +1708,30 @@ fun sessionBarStatusLabel(taskState: TaskStateMachine.State, controlPhase: Strin
         }
     }
     return taskStateLabel(taskState)
+}
+
+/** VC61-C02: localized string resource for [sessionBarStatusLabel]. */
+@androidx.annotation.StringRes
+fun sessionBarStatusLabelRes(taskState: TaskStateMachine.State, controlPhase: String?): Int? {
+    if (controlPhase == "running") {
+        return when (taskState) {
+            TaskStateMachine.State.RUNNING, TaskStateMachine.State.LOADING,
+            TaskStateMachine.State.WAITING_FOR_PERMISSION, TaskStateMachine.State.WAITING_FOR_USER,
+            -> taskStateLabelRes(taskState)
+            else -> R.string.status_state_running
+        }
+    }
+    return taskStateLabelRes(taskState)
+}
+
+/** VC61-C02: localized string resource mirroring [com.zcode.android.domain.model.GoalState.turnKindLabel]. */
+@androidx.annotation.StringRes
+fun turnKindLabelRes(kind: String?): Int? = when (kind) {
+    "primaryTurn" -> R.string.work_kind_generating
+    "foregroundSubagent" -> R.string.work_kind_running_subagents
+    "compact" -> R.string.work_kind_compacting
+    "goalVerifier" -> R.string.work_kind_verifying_goal
+    "goalContinuation" -> R.string.work_kind_continuing_goal
+    "turnSteer" -> R.string.work_kind_steering
+    else -> null
 }

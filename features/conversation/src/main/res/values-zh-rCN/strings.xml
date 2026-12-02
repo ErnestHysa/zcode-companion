@@ -524,4 +524,17 @@
     <string name="perm_desc_generic">相同权限请求不再询问。</string>
     <string name="subagent_open_child">打开会话 ›</string>
     <string name="artifact_download_failed">无法下载 %1$s 以供查看 — 请重试。</string>
+    <!-- VC61-C02: 顶栏任务状态与当前工作类型的简体中文标签 -->
+    <string name="status_state_idle">空闲</string>
+    <string name="status_state_running">运行中</string>
+    <string name="status_state_waiting">等待中</string>
+    <string name="status_state_completed">已完成</string>
+    <string name="status_state_failed">失败</string>
+    <string name="status_state_stopped">已停止</string>
+    <string name="work_kind_generating">生成中</string>
+    <string name="work_kind_running_subagents">运行子智能体中</string>
+    <string name="work_kind_compacting">压缩上下文中</string>
+    <string name="work_kind_verifying_goal">验证目标中</string>
+    <string name="work_kind_continuing_goal">继续目标中</string>
+    <string name="work_kind_steering">引导中</string>
 </resources>

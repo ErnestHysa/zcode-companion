@@ -9,6 +9,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.zcode.android.core.ui.theme.ZCodeTheme
+import com.zcode.android.domain.model.SessionControl
+import com.zcode.android.domain.model.SessionProjectionState
 import com.zcode.android.domain.model.WorkspaceHookReview
 import com.zcode.android.domain.state.ConnectionPhase
 import com.zcode.android.domain.state.TaskStateMachine
@@ -162,5 +164,57 @@ class ConversationI18nParityTest {
         rule.onNodeWithTag("conv_find_query").performTextInput("zzzz")
         rule.waitForIdle()
         rule.onNodeWithText(findNone).assertIsDisplayed()
+    }
+
+    @Test
+    fun `VC61-C02 zh-rCN top-bar status line localizes task state and active work kind`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val waiting = context.getString(R.string.status_state_waiting)
+        val generating = context.getString(R.string.work_kind_generating)
+        assertFalse(waiting == "Waiting")
+        assertFalse(generating == "generating")
+
+        rule.setContent {
+            ZCodeTheme {
+                ConversationScreen(
+                    state = ConversationUiState(
+                        rows = emptyList(),
+                        loading = false,
+                        taskState = TaskStateMachine.State.WAITING_FOR_USER,
+                        phase = ConnectionPhase.CONNECTED,
+                        sessionState = SessionProjectionState(
+                            control = SessionControl(
+                                phase = "running",
+                                sessionEnded = false,
+                                canStop = true,
+                                stopState = SessionControl.StopState.STOPPABLE,
+                                activeWorks = listOf(SessionControl.ActiveWork("primaryTurn", "exec-1")),
+                            ),
+                        ),
+                    ),
+                    phase = ConnectionPhase.CONNECTED,
+                    onBack = {},
+                    onLoadOlder = { _, _ -> },
+                    onDismissHistoryNotice = {},
+                    onRetryOlder = {},
+                    onDraftChange = {},
+                    onSend = { _, _, _ -> },
+                    onStop = {},
+                    onRetrySend = {},
+                    onDismissSendNotice = {},
+                    onAnswer = { _, _, _, _ -> },
+                    onSendQueuedNow = {},
+                    onEditQueueItem = { _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        val node = rule.onNodeWithTag("conversation_status_line").assertIsDisplayed().fetchSemanticsNode()
+        val text = node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+            .joinToString("") { it.text }
+        assertTrue("Expected localized waiting label '$waiting' in '$text'", text.contains(waiting))
+        assertTrue("Expected localized work kind '$generating' in '$text'", text.contains(generating))
+        assertFalse("English 'Waiting' must not appear in zh-rCN status line: '$text'", text.contains("Waiting"))
+        assertFalse("English 'generating' must not appear in zh-rCN status line: '$text'", text.contains("generating"))
     }
 }

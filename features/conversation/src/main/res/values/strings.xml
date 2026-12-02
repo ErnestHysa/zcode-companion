@@ -575,4 +575,17 @@
 <string name="preview_html_desktop_only">Generated UI — open on your desktop</string>
 <string name="config_options_title">Workspace config options</string>
     <string name="config_option_current">current: %1$s</string>
+    <!-- VC61-C02: localized top-bar task state and active work-kind labels -->
+    <string name="status_state_idle">Idle</string>
+    <string name="status_state_running">Running</string>
+    <string name="status_state_waiting">Waiting</string>
+    <string name="status_state_completed">Completed</string>
+    <string name="status_state_failed">Failed</string>
+    <string name="status_state_stopped">Stopped</string>
+    <string name="work_kind_generating">generating</string>
+    <string name="work_kind_running_subagents">running subagents</string>
+    <string name="work_kind_compacting">compacting</string>
+    <string name="work_kind_verifying_goal">verifying goal</string>
+    <string name="work_kind_continuing_goal">continuing goal</string>
+    <string name="work_kind_steering">steering</string>
 </resources>

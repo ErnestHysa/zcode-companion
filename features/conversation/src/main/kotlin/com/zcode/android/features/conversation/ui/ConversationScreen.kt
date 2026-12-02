@@ -73,7 +73,8 @@ import com.zcode.android.domain.state.ConnectionPhase
 import com.zcode.android.domain.state.TaskStateMachine
 import com.zcode.android.features.conversation.ConversationUiState
 import com.zcode.android.features.conversation.port.ConversationPort
-import com.zcode.android.features.conversation.taskStateLabel
+import com.zcode.android.features.conversation.sessionBarStatusLabelRes
+import com.zcode.android.features.conversation.turnKindLabelRes
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -308,11 +309,13 @@ fun ConversationScreen(
                     ?: stringResource(R.string.conv_default_title),
                 subtitle = listOfNotNull(
                     connectionPhaseLabel(phase),
-                    com.zcode.android.features.conversation.sessionBarStatusLabel(
+                    sessionBarStatusLabelRes(
                         state.taskState,
                         state.sessionState?.control?.phase,
-                    ),
-                    GoalState.turnKindLabel(state.sessionState?.control?.activeWorks?.firstOrNull()?.kind),
+                    )?.let { stringResource(it) },
+                    turnKindLabelRes(
+                        state.sessionState?.control?.activeWorks?.firstOrNull()?.kind,
+                    )?.let { stringResource(it) },
                 ).joinToString(" · "),
                 subtitleTestTag = "conversation_status_line",
                 subtitleProgress = phase == ConnectionPhase.RECOVERING ||
