@@ -61,6 +61,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import com.zcode.android.core.ui.components.ZCodeButton
 import com.zcode.android.core.ui.components.minRowTouchTarget
+import com.zcode.android.core.ui.components.minTouchTarget
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.zcode.android.core.ui.theme.ZCodeElevation
@@ -473,6 +474,7 @@ fun GitScreen(
                                 }
                             },
                             label = stringResource(R.string.git_load_more),
+                            modifier = Modifier.minTouchTarget(),
                             testTag = "git_load_more",
                         )
                     }
@@ -839,7 +841,7 @@ private fun ChangeRow(
                     onClick = { onStage(entry.repoRelativePath.ifBlank { entry.path }, !staged) },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     modifier = Modifier
-                        .height(32.dp)
+                        .minTouchTarget()
                         .testTag("git_stage_${entry.repoRelativePath}")
                         .semantics { contentDescription = stageCd },
                 ) { Text(stringResource(if (staged) R.string.git_unstage else R.string.git_stage), style = MaterialTheme.typography.labelSmall) }
@@ -850,7 +852,7 @@ private fun ChangeRow(
                     onClick = { onDiscard(entry.repoRelativePath.ifBlank { entry.path }, staged) },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp),
                     modifier = Modifier
-                        .height(32.dp)
+                        .minTouchTarget()
                         .testTag("git_discard_entry_${entry.repoRelativePath}")
                         .semantics { contentDescription = discardCd },
                 ) { Text(stringResource(R.string.git_discard), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }

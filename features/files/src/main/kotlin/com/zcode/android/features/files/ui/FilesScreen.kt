@@ -49,6 +49,7 @@ import com.zcode.android.features.files.fileKindLabel
 import com.zcode.android.features.files.port.FilesPort
 import kotlinx.coroutines.launch
 import com.zcode.android.core.ui.components.minRowTouchTarget
+import com.zcode.android.core.ui.components.minTouchTarget
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.zcode.android.core.ui.theme.ZCodeElevation
@@ -190,6 +191,7 @@ fun FilesScreen(
                         }
                     },
                     label = stringResource(R.string.files_up),
+                    modifier = Modifier.minTouchTarget(),
                 )
             }
         }
@@ -219,7 +221,7 @@ fun FilesScreen(
                     modifier = Modifier
                         .testTag("files_crumb_$index")
                         .let { m ->
-                            if (isCurrent) m else m.clickable {
+                            if (isCurrent) m else m.minTouchTarget().clickable {
                                 scope.launch {
                                     stack = stack.take(index)
                                     load(currentPath())
@@ -314,6 +316,7 @@ fun FilesScreen(
                 com.zcode.android.core.ui.components.ZCodeChip(
                     onClick = { viewer = null; downloadState = null },
                     label = stringResource(com.zcode.android.core.ui.R.string.action_back),
+                    modifier = Modifier.minTouchTarget(),
                 )
                 com.zcode.android.core.ui.components.ZCodeChip(
                     onClick = {
@@ -326,6 +329,7 @@ fun FilesScreen(
                             }
                         }
                     },
+                    modifier = Modifier.minTouchTarget(),
                     testTag = "files_download_button",
                     label = stringResource(R.string.files_download),
                 )

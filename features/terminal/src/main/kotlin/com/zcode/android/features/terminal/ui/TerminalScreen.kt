@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.zcode.android.core.common.ansi.AnsiParser
 import com.zcode.android.features.terminal.port.TerminalPort
 import com.zcode.android.core.ui.components.ZCodeButton
+import com.zcode.android.core.ui.components.minTouchTarget
 import android.content.Context
 import android.content.ClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -142,6 +143,7 @@ fun TerminalScreen(
             com.zcode.android.core.ui.components.ZCodeChip(
                 onClick = { paused = !paused },
                 label = stringResource(if (paused) R.string.terminal_resume else R.string.terminal_pause),
+                modifier = Modifier.minTouchTarget(),
             )
             com.zcode.android.core.ui.components.ZCodeChip(
                 onClick = {
@@ -149,6 +151,7 @@ fun TerminalScreen(
                     if (!searchMode) searchQuery = ""
                 },
                 label = stringResource(R.string.terminal_search),
+                modifier = Modifier.minTouchTarget(),
                 selected = searchMode,
             )
         }
@@ -281,11 +284,13 @@ fun TerminalScreen(
                             copied = true
                         },
                         label = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_output),
+                        modifier = Modifier.minTouchTarget(),
                         testTag = "terminal_copy_output",
                     )
                     com.zcode.android.core.ui.components.ZCodeChip(
                         onClick = { port.detach() },
                         label = stringResource(R.string.terminal_detach),
+                        modifier = Modifier.minTouchTarget(),
                     )
                 }
             }
