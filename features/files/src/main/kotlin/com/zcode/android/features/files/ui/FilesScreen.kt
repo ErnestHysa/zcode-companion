@@ -479,7 +479,7 @@ fun FilesScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                     )
                     Spacer(Modifier.height(6.dp))
                     OutlinedTextField(

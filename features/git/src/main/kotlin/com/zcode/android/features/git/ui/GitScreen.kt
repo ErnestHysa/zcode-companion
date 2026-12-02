@@ -326,7 +326,7 @@ fun GitScreen(
                                         change.path,
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        overflow = TextOverflow.MiddleEllipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     Text(
@@ -829,7 +829,7 @@ private fun ChangeRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
             }
@@ -1059,7 +1059,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                             cp.checkpointId,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.MiddleEllipsis,
                             modifier = Modifier.testTag("checkpoint_id_$index"),
                         )
                         com.zcode.android.core.ui.components.relativeTimeLabelLive(cp.createdAtMs)?.let {

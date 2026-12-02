@@ -187,7 +187,7 @@ fun DiscardConfirm(
                 Text(stringResource(R.string.discard_body, paths.size))
                 Spacer(Modifier.height(8.dp))
                 paths.take(5).forEach { p ->
-                    Text(p, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.discard_type_word), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -277,7 +277,7 @@ fun IssueLine(issue: GitBranchIssue, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.error,
         )
         if (issue.paths.isNotEmpty()) {
-            Text(issue.paths.joinToString(", "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(issue.paths.joinToString(", "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
     }
 }
