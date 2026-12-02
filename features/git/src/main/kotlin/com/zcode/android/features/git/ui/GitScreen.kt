@@ -277,9 +277,10 @@ fun GitScreen(
                 Surface(tonalElevation = ZCodeElevation.card) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val dirtyMarker = stringResource(R.string.git_dirty_marker)
+                        val detachedLabel = stringResource(R.string.git_detached)
                         Text(
                             buildString {
-                                append(s.branchName ?: "(detached)")
+                                append(s.branchName ?: detachedLabel)
                                 if (s.ahead > 0 || s.behind > 0) append("  ↑${s.ahead} ↓${s.behind}")
                                 if (s.isDirty) append(dirtyMarker)
                             },
