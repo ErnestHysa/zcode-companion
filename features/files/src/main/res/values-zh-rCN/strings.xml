@@ -31,4 +31,8 @@
     <string name="files_download_done">已下载 %1$,d 字节 — 已打开分享面板</string>
     <string name="files_preview_cap">预览上限 256 KB — 完整文件请使用下载。</string>
     <string name="files_empty_dir">此文件夹为空</string>
+    <string name="files_list_unavailable">当前连接无法访问工作区文件。</string>
+    <string name="files_read_unavailable">当前连接无法读取文件。</string>
+    <string name="files_preview_unavailable">当前连接无法预览文件。</string>
+    <string name="files_download_cap">文件超过 %1$d MiB 下载上限。</string>
 </resources>

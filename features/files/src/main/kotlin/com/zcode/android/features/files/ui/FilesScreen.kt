@@ -236,7 +236,7 @@ fun FilesScreen(
 
         error?.let {
             com.zcode.android.core.ui.components.ErrorState(
-                title = it,
+                title = localizedFilesError(it),
                 onRetry = { scope.launch { load(currentPath()) } },
             )
         }
@@ -372,7 +372,7 @@ fun FilesScreen(
             } else if (textError != null) {
                 // F-P0-C: the refused read's typed face + retry — never a silent blank panel.
                 com.zcode.android.core.ui.components.ErrorState(
-                    title = textError ?: "",
+                    title = localizedFilesError(textError ?: ""),
                     onRetry = { reloadViewerText() },
                     retryTestTag = "files_text_retry",
                     modifier = Modifier.testTag("files_text_error"),
@@ -554,6 +554,25 @@ private sealed interface DownloadUi {
 private fun DownloadUi.display(): String = when (this) {
     DownloadUi.Downloading -> stringResource(com.zcode.android.features.files.R.string.files_downloading)
     is DownloadUi.Done -> stringResource(com.zcode.android.features.files.R.string.files_download_done, bytes)
-    is DownloadUi.Failed -> message
+    is DownloadUi.Failed -> localizedFilesError(message)
     is DownloadUi.Binary -> message
+}
+
+@Composable
+private fun localizedFilesError(raw: String): String {
+    val lower = raw.lowercase()
+    return when {
+        lower.contains("workspace files unavailable") -> stringResource(R.string.files_list_unavailable)
+        lower.contains("file read unavailable") -> stringResource(R.string.files_read_unavailable)
+        lower.contains("preview unavailable") -> stringResource(R.string.files_preview_unavailable)
+        lower.contains("download cap") -> {
+            val mib = Regex("""(\d+)\s*mib""", RegexOption.IGNORE_CASE).find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 8
+            stringResource(R.string.files_download_cap, mib)
+        }
+        lower == "download failed" -> stringResource(R.string.files_download_failed)
+        raw == stringResource(R.string.files_no_workspace) ||
+            raw == stringResource(R.string.files_read_failed) ||
+            raw == stringResource(R.string.files_download_failed) -> raw
+        else -> com.zcode.android.core.ui.components.friendlyFaultMessage(raw)
+    }
 }
