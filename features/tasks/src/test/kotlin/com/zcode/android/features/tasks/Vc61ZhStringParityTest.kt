@@ -25,6 +25,7 @@ class Vc61ZhStringParityTest {
             R.string.workspace_manager_hint to "Tap to switch, reorder, rename, or pick a color for any workspace.",
             R.string.workspace_manager_rename_save to "Save",
             R.string.workspace_manager_done to "Done",
+            R.string.tasks_search_clear to "Clear search",
             R.string.workspace_manager_up to "Move up",
             R.string.workspace_manager_down to "Move down",
             R.string.workflow_rename_action to "Rename",

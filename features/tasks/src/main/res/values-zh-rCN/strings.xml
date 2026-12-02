@@ -263,6 +263,8 @@
     <string name="automation_lifecycle_completed">已完成</string>
     <string name="automation_lifecycle_failed">失败</string>
     <string name="automation_lifecycle_paused">已暂停</string>
+    <!-- VC61-T25: 清除搜索无障碍描述 -->
+    <string name="tasks_search_clear">清除搜索</string>
     <string name="workspace_manager_up">上移</string>
     <string name="workspace_manager_down">下移</string>
     <string name="workflow_rename_action">重命名</string>

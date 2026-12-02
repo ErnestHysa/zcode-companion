@@ -473,7 +473,7 @@ fun TaskListScreen(
                             },
                             modifier = Modifier.testTag("tasks_search_close"),
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(com.zcode.android.core.ui.R.string.action_cancel))
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.tasks_search_clear))
                         }
                     },
                     modifier = Modifier

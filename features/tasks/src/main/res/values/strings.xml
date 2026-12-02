@@ -253,6 +253,8 @@
     <string name="automation_lifecycle_completed">Completed</string>
     <string name="automation_lifecycle_failed">Failed</string>
     <string name="automation_lifecycle_paused">Paused</string>
+    <!-- VC61-T25: search clear a11y description -->
+    <string name="tasks_search_clear">Clear search</string>
     <string name="workspace_manager_up">Move up</string>
     <string name="workspace_manager_down">Move down</string>
     <string name="workspace_edit_title">Edit workspace</string>
