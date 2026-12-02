@@ -488,21 +488,25 @@ private fun AutomationLine(
                 )
             }
         }
-        AssistChip(
-            onClick = {},
-            enabled = false,
-            label = {
-                Text(
-                    stringResource(if (a.enabled) R.string.automation_on else R.string.automation_off) + " · " + a.lifecycleStatus,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            },
-            colors = AssistChipDefaults.assistChipColors(
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                disabledLabelColor = if (a.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
+        val lifecycleLabel = when (a.lifecycleStatus) {
+            "active" -> stringResource(R.string.automation_lifecycle_active)
+            "completed" -> stringResource(R.string.automation_lifecycle_completed)
+            "failed" -> stringResource(R.string.automation_lifecycle_failed)
+            "paused" -> stringResource(R.string.automation_lifecycle_paused)
+            else -> a.lifecycleStatus
+        }
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.testTag("automation_state_${a.automationId}"),
-        )
+        ) {
+            Text(
+                stringResource(if (a.enabled) R.string.automation_on else R.string.automation_off) + " · " + lifecycleLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (a.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
     }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),

@@ -251,6 +251,11 @@
     <string name="workspace_manager_hint">Tap to switch, reorder, rename, or pick a color for any workspace.</string>
     <string name="workspace_manager_rename_save">Save</string>
     <string name="workspace_manager_done">Done</string>
+    <!-- VC61-T15: automation lifecycle status labels -->
+    <string name="automation_lifecycle_active">Active</string>
+    <string name="automation_lifecycle_completed">Completed</string>
+    <string name="automation_lifecycle_failed">Failed</string>
+    <string name="automation_lifecycle_paused">Paused</string>
     <string name="workspace_manager_up">Move up</string>
     <string name="workspace_manager_down">Move down</string>
     <string name="workspace_edit_title">Edit workspace</string>

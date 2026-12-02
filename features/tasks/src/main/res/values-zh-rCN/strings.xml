@@ -261,6 +261,11 @@
     <string name="workspace_manager_hint">点按以切换、排序、重命名或为任意工作区选择颜色。</string>
     <string name="workspace_manager_rename_save">保存</string>
     <string name="workspace_manager_done">完成</string>
+    <!-- VC61-T15: 自动化生命周期状态 -->
+    <string name="automation_lifecycle_active">进行中</string>
+    <string name="automation_lifecycle_completed">已完成</string>
+    <string name="automation_lifecycle_failed">失败</string>
+    <string name="automation_lifecycle_paused">已暂停</string>
     <string name="workspace_manager_up">上移</string>
     <string name="workspace_manager_down">下移</string>
     <string name="workflow_rename_action">重命名</string>
