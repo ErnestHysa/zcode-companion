@@ -18,7 +18,7 @@
     <string name="tasks_repair_title">配对似乎已失效</string>
     <string name="tasks_repair_body">中继已无法为此配对看到您的桌面。在 Mac 上：打开 ZCode 中的手机图标，按“停止”，然后生成新的二维码并扫描。</string>
     <string name="tasks_repair_action">重新配对</string>
-    <string name="tasks_new_task">＋ 新任务</string>
+    <string name="tasks_new_task">+ 新任务</string>
     <string name="tasks_creating">正在创建…</string>
     <string name="tasks_created">任务已创建</string>
     <string name="create_task_title">新任务</string>
