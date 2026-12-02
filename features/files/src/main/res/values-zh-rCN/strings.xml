@@ -8,6 +8,10 @@
     <string name="files_load_more">加载更多（%1$d/%2$d）</string>
     <string name="files_dialog_title">文件</string>
     <string name="files_ok">确定</string>
+    <string name="files_line_comment_title">评论第 %1$d 行</string>
+    <string name="files_line_comment_placeholder">询问这些行…</string>
+    <string name="files_line_comment_send">发送到对话</string>
+    <string name="files_line_comment_cancel">取消</string>
     <string name="file_kind_folder">文件夹</string>
     <string name="file_kind_image">图片</string>
     <string name="file_kind_video">视频</string>
@@ -22,6 +26,7 @@
     <string name="files_read_only">只读</string>
     <string name="files_download_failed">下载失败</string>
     <string name="files_binary_use_download">二进制文件 — 请使用下载</string>
+    <string name="files_read_failed">无法读取此文件。它可能已被删除，或读取被拒绝。</string>
     <string name="files_downloading">下载中…</string>
     <string name="files_download_done">已下载 %1$,d 字节 — 已打开分享面板</string>
     <string name="files_preview_cap">预览上限 256 KB — 完整文件请使用下载。</string>

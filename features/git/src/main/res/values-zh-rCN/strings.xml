@@ -14,6 +14,9 @@
     <string name="git_section_staged">已暂存</string>
     <string name="git_dirty_marker">"  • 有未提交更改"</string>
     <string name="git_tracking">跟踪：%1$s</string>
+    <string name="git_comparison_files">相比跟踪分支有 %1$d 个文件更改</string>
+    <string name="git_comparison_unavailable">分支对比不可用 — 桌面端拒绝了读取</string>
+    <string name="git_history_unavailable">历史不可用 — 桌面端拒绝了读取</string>
     <!-- Phase 5B (A3.11): git 检查点（恢复 = ⚠） -->
     <string name="checkpoints_title">检查点</string>
     <string name="checkpoint_create">快照</string>
