@@ -69,6 +69,10 @@ fun WorkspaceManagerSheet(
     var renameText by remember { mutableStateOf("") }
     var pickedColor by remember { mutableStateOf<TaskGroupColor?>(null) }
 
+    // VC61-T13: system back on page 2 returns to page 1 (mirroring CreateTaskSheet).
+    androidx.activity.compose.BackHandler(enabled = editingKey != null) {
+        editingKey = null
+    }
     ZCodeModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("workspace_manager_sheet"),

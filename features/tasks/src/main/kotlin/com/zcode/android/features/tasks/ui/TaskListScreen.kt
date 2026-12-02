@@ -453,6 +453,11 @@ fun TaskListScreen(
             // the inset-padded body (the old bare siblings drew at window level — under
             // the system clock), and while a query is active the results REPLACE the
             // grouped list (the body composes only the search pane; restored on clear).
+            // VC61-T13: system back closes an open search pane instead of popping Tasks.
+            androidx.activity.compose.BackHandler(enabled = searchOpen || state.searchQuery.isNotBlank()) {
+                searchOpen = false
+                onSearch("")
+            }
             if (searchOpen || state.searchQuery.isNotBlank()) {
                 androidx.compose.material3.OutlinedTextField(
                     value = state.searchQuery,
