@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -176,14 +177,16 @@ fun TerminalScreen(
                 retry = { scope.launch { port.attach() } },
                 retryLabel = stringResource(R.string.terminal_attach),
             )
-            state is TerminalPort.TerminalState.Refused -> StateCard(
-                stringResource(R.string.terminal_refused, (state as TerminalPort.TerminalState.Refused).reason.take(140)),
-                retry = { scope.launch { port.attach() } },
-                // N-CC-1: the Refused branch is the ONLY StateCard retry that forgot its
-                // label — the pill worked (the pass-47 receipt) but rendered and spoke
-                // NOTHING (TalkBack heard an empty button).
-                retryLabel = stringResource(R.string.terminal_attach),
-            )
+            state is TerminalPort.TerminalState.Refused -> {
+                val reason = (state as TerminalPort.TerminalState.Refused).reason
+                com.zcode.android.core.ui.components.ErrorState(
+                    title = com.zcode.android.core.ui.components.friendlyFaultMessage(reason),
+                    detail = reason.take(140),
+                    onRetry = { scope.launch { port.attach() } },
+                    retryLabel = stringResource(R.string.terminal_attach),
+                    retryTestTag = "terminal_retry",
+                )
+            }
             state is TerminalPort.TerminalState.Idle -> StateCard(stringResource(R.string.terminal_not_attached), retry = { scope.launch { port.attach() } }, retryLabel = stringResource(R.string.terminal_attach))
             state is TerminalPort.TerminalState.Attaching -> StateCard(stringResource(R.string.terminal_attaching))
             else -> {
@@ -220,7 +223,7 @@ fun TerminalScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(if (isMatch) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
-                                    .semantics { contentDescription = lineA11y.format(index + 1) },
+                                    .semantics { stateDescription = lineA11y.format(index + 1) },
                             )
                         }
                         if (snapshot.droppedBytes > 0) {
@@ -370,7 +373,7 @@ private fun List<AnsiParser.Span>.toAnnotatedString(
         val style = SpanStyle(
             color = span.fg?.let { terminalColor(it, scheme) } ?: Color.Unspecified,
             background = when {
-                highlight -> Color(0x6655AA88)
+                highlight -> scheme.tertiaryContainer.copy(alpha = 0.4f)
                 else -> span.bg?.let { terminalColor(it, scheme) } ?: Color.Unspecified
             },
             fontWeight = if (span.bold) FontWeight.Bold else null,
