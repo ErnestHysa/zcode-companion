@@ -306,4 +306,17 @@ class ConversationUiTest {
             },
         )
     }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `VC61-C08 jump-to-latest scrolls to bottom of viewport-taller last entry and hides FAB`() {
+        val tallText = (1..30).joinToString("\n\n") { "Paragraph $it of a long assistant reply that exceeds the viewport height by far." }
+        setContent(uiState(listOf(userRow("explain"), assistantRow(2, tallText)), taskState = TaskStateMachine.State.IDLE))
+        rule.waitForIdle()
+        // Initial anchor rests at the top of the tall last item, so atBottom == false and FAB is visible.
+        rule.onNodeWithTag("conversation_jump_latest").assertIsDisplayed().performClick()
+        rule.waitForIdle()
+        // After jump-to-latest with Int.MAX_VALUE / 2 offset, the list reaches the true tail and hides the FAB.
+        rule.onAllNodesWithTag("conversation_jump_latest").assertCountEquals(0)
+    }
 }

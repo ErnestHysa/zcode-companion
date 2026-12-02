@@ -1070,9 +1070,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
         derivedStateOf {
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+            // VC61-C08: a viewport-taller last item IS at bottom once its bottom edge
+            // (last.offset + last.size) is inside the viewport (last.offset is negative).
             last.index >= info.totalItemsCount - 1 &&
-                (last.offset + last.size) <= info.viewportEndOffset + 80 &&
-                last.size <= info.viewportEndOffset // a viewport-taller item is never fully visible
+                (last.offset + last.size) <= info.viewportEndOffset + 80
         }
     }
     var followBottom by remember { mutableStateOf(true) }
@@ -1376,10 +1377,13 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
                     followBottom = true
                     unread = 0
                     scope.launch {
-                        if (state.rows.isNotEmpty()) {
+                        val totalItems = entries.size + (if (showLiveThinkingSlot) 1 else 0)
+                        if (totalItems > 0) {
                             // §30.5: honor the system reduced-motion switch.
-                            if (reducedMotion) listState.scrollToItem(entries.size - 1)
-                            else listState.animateScrollToItem(entries.size - 1)
+                            // VC61-C08: clamp to the tail of a viewport-taller last item
+                            // (matching followBottom), so tapping jump-to-latest settles atBottom.
+                            if (reducedMotion) listState.scrollToItem(totalItems - 1, Int.MAX_VALUE / 2)
+                            else listState.animateScrollToItem(totalItems - 1, Int.MAX_VALUE / 2)
                         }
                     }
                 },
