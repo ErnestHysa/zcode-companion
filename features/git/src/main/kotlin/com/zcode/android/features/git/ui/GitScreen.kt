@@ -113,11 +113,9 @@ fun GitScreen(
     var generateRefusal by remember { mutableStateOf<String?>(null) }
     var pushFor by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var discardFor by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val notifierGit = com.zcode.android.core.ui.components.LocalNotifier.current
-    val commitDoneFmt = stringResource(R.string.commit_done, "x")
-    val pushDoneFmt = stringResource(R.string.push_done, "x")
     val discardOneCopy = stringResource(R.string.discard_done, 1)
-    val switchedFmt = stringResource(R.string.branches_switched, "x")
     val generateUnavailableCopy = stringResource(R.string.commit_generate_unavailable)
     // F-P10-A/F-P41-A: the write tier's typed unavailable face (the null-target path).
     val writeUnavailableCopy = stringResource(R.string.git_write_unavailable)
@@ -517,7 +515,7 @@ fun GitScreen(
                     val outcome = port.commitOutcome(message, stagedOnly = !includeUnstaged)
                     val hash = outcome.result?.commitHash
                     if (hash != null) {
-                        notifierGit.show(commitDoneFmt.replace("x", hash.take(8)))
+                        notifierGit.show(context.getString(R.string.commit_done, hash.take(8)))
                         fetchChanges()
                         if (andPush) {
                             val summary = ui.summary
@@ -550,7 +548,7 @@ fun GitScreen(
                     // branch was the silent kill (the dialog closed pre-result).
                     val outcome = port.pushOutcome()
                     if (outcome.result != null) {
-                        notifierGit.show(pushDoneFmt.replace("x", branchName))
+                        notifierGit.show(context.getString(R.string.push_done, branchName))
                     } else {
                         val face = outcome.refusal
                         notifierGit.show(
@@ -591,7 +589,7 @@ fun GitScreen(
                 scope.launch {
                     val result = port.switchBranch(name)
                     if (result?.issues?.isNotEmpty() == true) gitBranchIssue = result.issues.first()
-                    else if (result != null) notifierGit.show(switchedFmt.replace("x", name))
+                    else if (result != null) notifierGit.show(context.getString(R.string.branches_switched, name))
                     if (result != null) refetchAfterWriteAck()
                 }
             },
@@ -600,7 +598,7 @@ fun GitScreen(
                 scope.launch {
                     val result = port.createBranchAndSwitch(name)
                     if (result?.issues?.isNotEmpty() == true) gitBranchIssue = result.issues.first()
-                    else if (result != null) notifierGit.show(switchedFmt.replace("x", name))
+                    else if (result != null) notifierGit.show(context.getString(R.string.branches_switched, name))
                     if (result != null) refetchAfterWriteAck()
                 }
             },
@@ -966,11 +964,10 @@ private data class GitUiState(
  */
 @Composable
 private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val notifier = com.zcode.android.core.ui.components.LocalNotifier.current
-    val createdFmt = stringResource(R.string.checkpoint_created, "x")
     val failedCopy = stringResource(R.string.checkpoint_failed)
-    val restoredFmt = stringResource(R.string.checkpoint_restored, 0)
 
     // F-VC59-C / VC61-G01: probe support ONCE — Desktop 3.18.1 has no checkpoint channel
     // (`Method not found`). Gate rendering AND hydration on `supported == true` so:
@@ -1031,7 +1028,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                                 // dedupe against the hydrated history (a create can
                                 // re-report an id the host already listed)
                                 checkpoints = (listOf(meta) + checkpoints).distinctBy { it.checkpointId }
-                                notifier.show(createdFmt.replace("x", meta.checkpointId))
+                                notifier.show(context.getString(R.string.checkpoint_created, meta.checkpointId))
                             } else {
                                 notifier.show(failedCopy, long = true)
                             }
@@ -1126,7 +1123,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                                     val result = port.restoreCheckpoints(f.checkpointId, t.checkpointId, force = false)
                                     when {
                                         result == null -> notifier.show(failedCopy, long = true)
-                                        result.success -> notifier.show(restoredFmt.replace("0", result.restoredPaths.size.toString()))
+                                        result.success -> notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
                                         // F-P45-A: the conflict arm carries the CONFIRMED
                                         // pair (f = the restore target, t = the head) —
                                         // never a recomputed list index.
@@ -1161,7 +1158,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                             scope.launch {
                                 try {
                                     val result = port.restoreCheckpoints(f.checkpointId, to.checkpointId, force = true)
-                                    if (result?.success == true) notifier.show(restoredFmt.replace("0", result.restoredPaths.size.toString()))
+                                    if (result?.success == true) notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
                                     else notifier.show(failedCopy, long = true)
                                 } finally {
                                     busy = false
