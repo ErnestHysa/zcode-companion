@@ -977,7 +977,9 @@ fun TaskListScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(meta.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    relativeTimeLabelLive(meta.updatedAtMs) ?: "",
+                                    relativeTimeLabelLive(meta.updatedAtMs)
+                                        ?: com.zcode.android.core.ui.components.messageTimeLabel(meta.updatedAtMs.toDouble(), System.currentTimeMillis())
+                                        ?: "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

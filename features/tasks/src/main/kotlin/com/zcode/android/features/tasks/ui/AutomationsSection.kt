@@ -463,8 +463,11 @@ private fun AutomationLine(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 a.nextRunAt?.let { next ->
+                    val nextLabel = relativeTimeLabelLive(next)
+                        ?: com.zcode.android.core.ui.components.messageTimeLabel(next.toDouble(), System.currentTimeMillis())
+                        ?: ""
                     Text(
-                        stringResource(R.string.automation_next_run, relativeTimeLabelLive(next) ?: ""),
+                        stringResource(R.string.automation_next_run, nextLabel),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -718,7 +721,10 @@ private fun OffPeakLine(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(relativeTimeLabelLive(t.createdAt) ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val createdLabel = relativeTimeLabelLive(t.createdAt)
+                ?: com.zcode.android.core.ui.components.messageTimeLabel(t.createdAt.toDouble(), System.currentTimeMillis())
+                ?: ""
+            Text(createdLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // L6.2 + rig fix (vc51 Phase 4 exit gate): the status/badge line lives INSIDE
             // the weighted title column — as a sibling it squeezed the title to a
             // one-char-per-line sliver when the row carried three buttons.
