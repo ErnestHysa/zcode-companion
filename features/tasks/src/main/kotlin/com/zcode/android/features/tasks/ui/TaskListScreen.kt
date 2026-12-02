@@ -2018,78 +2018,6 @@ fun TaskRow(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Phase 4D (L6.3+J4): the lifecycle overflow ("⋯") — Delete / Archive /
-        // Rename; the confirms live in the screen (desktop confirmDialog.* copy).
-        if (onDelete != null || onArchive != null || onRename != null || onPin != null || onUnread != null || onResume != null || onMove != null) {
-            var menuOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.foundation.layout.Box {
-                androidx.compose.material3.IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier
-                        .minTouchTarget()
-                        .testTag("task_actions_${task.taskId}"),
-                ) {
-                    androidx.compose.material3.Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = stringResource(R.string.task_actions_desc),
-                    )
-                }
-                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    // Phase 5A (A3.8): pin / unread first — the two most-used management verbs.
-                    onPin?.let { cb ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(if (task.pinned) R.string.task_unpin else R.string.task_pin)) },
-                            onClick = { menuOpen = false; cb() },
-                            modifier = Modifier.testTag("task_menu_pin_${task.taskId}"),
-                        )
-                    }
-                    onUnread?.let { cb ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(if (task.isUnread) R.string.task_mark_read else R.string.task_mark_unread)) },
-                            onClick = { menuOpen = false; cb() },
-                            modifier = Modifier.testTag("task_menu_unread_${task.taskId}"),
-                        )
-                    }
-                    // A3.10: resume a FINISHED task's session (idle/completed/error — never a running one).
-                    if (onResume != null && task.status != com.zcode.android.domain.model.TaskStatus.RUNNING && task.status != com.zcode.android.domain.model.TaskStatus.WAITING) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.task_resume)) },
-                            onClick = { menuOpen = false; onResume() },
-                            modifier = Modifier.testTag("task_menu_resume_${task.taskId}"),
-                        )
-                    }
-                    // A3.9: move-to-group (pinned tasks are refused by the host — hidden here).
-                    if (onMove != null && !task.pinned) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.task_move_to_group)) },
-                            onClick = { menuOpen = false; onMove() },
-                            modifier = Modifier.testTag("task_menu_move_${task.taskId}"),
-                        )
-                    }
-                    onRename?.let { cb ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.task_rename_confirm)) },
-                            onClick = { menuOpen = false; cb() },
-                            modifier = Modifier.testTag("task_menu_rename_${task.taskId}"),
-                        )
-                    }
-                    onArchive?.let { cb ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.task_archive_confirm)) },
-                            onClick = { menuOpen = false; cb() },
-                            modifier = Modifier.testTag("task_menu_archive_${task.taskId}"),
-                        )
-                    }
-                    onDelete?.let { cb ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(stringResource(R.string.task_delete_confirm)) },
-                            onClick = { menuOpen = false; cb() },
-                            modifier = Modifier.testTag("task_menu_delete_${task.taskId}"),
-                        )
-                    }
-                }
-            }
-        }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // A3.8: the unread dot (wire `unreadAt`) + the pin glyph — both also in the a11y text.
@@ -2187,6 +2115,78 @@ fun TaskRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+        }
+        // Phase 4D (L6.3+J4) + VC61-T08: trailing lifecycle overflow ("⋯") — Delete /
+        // Archive / Rename; the confirms live in the screen (desktop confirmDialog.* copy).
+        if (onDelete != null || onArchive != null || onRename != null || onPin != null || onUnread != null || onResume != null || onMove != null) {
+            var menuOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.foundation.layout.Box {
+                androidx.compose.material3.IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier
+                        .minTouchTarget()
+                        .testTag("task_actions_${task.taskId}"),
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = stringResource(R.string.task_actions_desc),
+                    )
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // Phase 5A (A3.8): pin / unread first — the two most-used management verbs.
+                    onPin?.let { cb ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(if (task.pinned) R.string.task_unpin else R.string.task_pin)) },
+                            onClick = { menuOpen = false; cb() },
+                            modifier = Modifier.testTag("task_menu_pin_${task.taskId}"),
+                        )
+                    }
+                    onUnread?.let { cb ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(if (task.isUnread) R.string.task_mark_read else R.string.task_mark_unread)) },
+                            onClick = { menuOpen = false; cb() },
+                            modifier = Modifier.testTag("task_menu_unread_${task.taskId}"),
+                        )
+                    }
+                    // A3.10: resume a FINISHED task's session (idle/completed/error — never a running one).
+                    if (onResume != null && task.status != com.zcode.android.domain.model.TaskStatus.RUNNING && task.status != com.zcode.android.domain.model.TaskStatus.WAITING) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.task_resume)) },
+                            onClick = { menuOpen = false; onResume() },
+                            modifier = Modifier.testTag("task_menu_resume_${task.taskId}"),
+                        )
+                    }
+                    // A3.9: move-to-group (pinned tasks are refused by the host — hidden here).
+                    if (onMove != null && !task.pinned) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.task_move_to_group)) },
+                            onClick = { menuOpen = false; onMove() },
+                            modifier = Modifier.testTag("task_menu_move_${task.taskId}"),
+                        )
+                    }
+                    onRename?.let { cb ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.task_rename_confirm)) },
+                            onClick = { menuOpen = false; cb() },
+                            modifier = Modifier.testTag("task_menu_rename_${task.taskId}"),
+                        )
+                    }
+                    onArchive?.let { cb ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.task_archive_confirm)) },
+                            onClick = { menuOpen = false; cb() },
+                            modifier = Modifier.testTag("task_menu_archive_${task.taskId}"),
+                        )
+                    }
+                    onDelete?.let { cb ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.task_delete_confirm)) },
+                            onClick = { menuOpen = false; cb() },
+                            modifier = Modifier.testTag("task_menu_delete_${task.taskId}"),
+                        )
+                    }
                 }
             }
         }
