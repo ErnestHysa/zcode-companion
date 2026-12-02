@@ -117,25 +117,48 @@ private fun ConversationRow.ToolCall.isSettled(): Boolean = when (status) {
 }
 
 /**
- * N-BK-1(d): the local DAY label for a row timestamp (Today / Yesterday / the
- * date) — java.time, locale-aware, computed ONCE per day boundary.
+ * N-BK-1(d) + VC61-C03: the local DAY label for a row timestamp (Today / Yesterday /
+ * locale-formatted date) — java.time, locale-aware, computed ONCE per day boundary.
  */
-internal fun dayLabel(epochDay: Long, todayEpochDay: Long): String = when (epochDay) {
-    todayEpochDay -> "Today"
-    todayEpochDay - 1 -> "Yesterday"
+internal fun dayLabel(
+    epochDay: Long,
+    todayEpochDay: Long,
+    todayLabel: String = "Today",
+    yesterdayLabel: String = "Yesterday",
+    locale: java.util.Locale = java.util.Locale.getDefault(),
+): String = when (epochDay) {
+    todayEpochDay -> todayLabel
+    todayEpochDay - 1 -> yesterdayLabel
     else -> java.time.LocalDate.ofEpochDay(epochDay)
-        .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, yyyy"))
+        .format(
+            java.time.format.DateTimeFormatter
+                .ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                .withLocale(locale),
+        )
 }
 
 fun groupTimeline(
     rows: List<ConversationRow>,
     streaming: Map<Long, String> = emptyMap(),
-): List<TimelineEntry> = groupTimeline(rows, System.currentTimeMillis(), streaming)
+    todayLabel: String = "Today",
+    yesterdayLabel: String = "Yesterday",
+    locale: java.util.Locale = java.util.Locale.getDefault(),
+): List<TimelineEntry> = groupTimeline(
+    rows = rows,
+    nowMs = System.currentTimeMillis(),
+    streaming = streaming,
+    todayLabel = todayLabel,
+    yesterdayLabel = yesterdayLabel,
+    locale = locale,
+)
 
 fun groupTimeline(
     rows: List<ConversationRow>,
     nowMs: Long,
     streaming: Map<Long, String> = emptyMap(),
+    todayLabel: String = "Today",
+    yesterdayLabel: String = "Yesterday",
+    locale: java.util.Locale = java.util.Locale.getDefault(),
 ): List<TimelineEntry> {
     val out = ArrayList<TimelineEntry>(rows.size + 4)
     val today = nowMs / java.util.concurrent.TimeUnit.DAYS.toMillis(1)
@@ -163,7 +186,7 @@ fun groupTimeline(
         (row.raw["createdAt"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.toDoubleOrNull()?.let { created ->
             val day = created.toLong() / java.util.concurrent.TimeUnit.DAYS.toMillis(1)
             if (emittedDays.add(day)) {
-                out.add(TimelineEntry.DayHeader(day, dayLabel(day, today)))
+                out.add(TimelineEntry.DayHeader(day, dayLabel(day, today, todayLabel, yesterdayLabel, locale)))
             }
         }
 

@@ -217,4 +217,43 @@ class ConversationI18nParityTest {
         assertFalse("English 'Waiting' must not appear in zh-rCN status line: '$text'", text.contains("Waiting"))
         assertFalse("English 'generating' must not appear in zh-rCN status line: '$text'", text.contains("generating"))
     }
+
+    @Test
+    fun `VC61-C03 zh-rCN timeline day header renders localized Today`() {
+        val nowMs = System.currentTimeMillis()
+        val epochDay = nowMs / java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+        val row = com.zcode.android.domain.model.ConversationRow.Decoder.decode(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"rowId":1,"turnId":"t1","kind":"assistantText","entityId":"e1","createdAt":$nowMs,"createdAtSeq":1,"text":"hello","state":"complete"}""",
+            ).let { it as kotlinx.serialization.json.JsonObject },
+        )
+        rule.setContent {
+            ZCodeTheme {
+                ConversationScreen(
+                    state = ConversationUiState(
+                        rows = listOf(row),
+                        loading = false,
+                        taskState = TaskStateMachine.State.IDLE,
+                        phase = ConnectionPhase.CONNECTED,
+                    ),
+                    phase = ConnectionPhase.CONNECTED,
+                    onBack = {},
+                    onLoadOlder = { _, _ -> },
+                    onDismissHistoryNotice = {},
+                    onRetryOlder = {},
+                    onDraftChange = {},
+                    onSend = { _, _, _ -> },
+                    onStop = {},
+                    onRetrySend = {},
+                    onDismissSendNotice = {},
+                    onAnswer = { _, _, _, _ -> },
+                    onSendQueuedNow = {},
+                    onEditQueueItem = { _, _ -> },
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("timeline_day_$epochDay").assertIsDisplayed()
+        rule.onNodeWithText("今天").assertIsDisplayed()
+    }
 }

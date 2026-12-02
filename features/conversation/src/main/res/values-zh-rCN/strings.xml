@@ -537,4 +537,7 @@
     <string name="work_kind_verifying_goal">验证目标中</string>
     <string name="work_kind_continuing_goal">继续目标中</string>
     <string name="work_kind_steering">引导中</string>
+    <!-- VC61-C03: 时间线日期分组标题 -->
+    <string name="day_today">今天</string>
+    <string name="day_yesterday">昨天</string>
 </resources>

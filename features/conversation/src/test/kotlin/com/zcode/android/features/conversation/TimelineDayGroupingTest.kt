@@ -61,4 +61,23 @@ class TimelineDayGroupingTest {
         val header = entries.filterIsInstance<TimelineEntry.DayHeader>().single()
         assertTrue(header.key != entries.filterIsInstance<TimelineEntry.Single>().single().key)
     }
+
+    @Test
+    fun `VC61-C03 localized labels and zh-CN date order replace hardcoded English and US format`() {
+        val rows = listOf(row(1, day0), row(2, day1), row(3, day2))
+        val entries = groupTimeline(
+            rows = rows,
+            nowMs = day2.toLong(),
+            todayLabel = "今天",
+            yesterdayLabel = "昨天",
+            locale = java.util.Locale.SIMPLIFIED_CHINESE,
+        )
+        val headers = entries.filterIsInstance<TimelineEntry.DayHeader>()
+        assertEquals(3, headers.size)
+        assertEquals("今天", headers[2].label)
+        assertEquals("昨天", headers[1].label)
+        // Older date formatted with Locale.SIMPLIFIED_CHINESE MEDIUM style starts with the 4-digit year ("2023年11月14日"), not "Nov 14, 2023".
+        assertTrue(headers[0].label.startsWith("2023"), "Expected Chinese date order starting with 2023, got '${headers[0].label}'")
+        assertTrue(!headers[0].label.contains("Nov"), "Older date must not use English month name: '${headers[0].label}'")
+    }
 }

@@ -1107,10 +1107,23 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
     // section-scoped — a crash there degrades THIS section to the error card with a
     // Retry while the header and composer stay alive; the stack reaches diagnostics.
     val nonBlankStreamingKeys = state.streaming.filterValues { it.isNotBlank() }.keys
+    val todayLabel = stringResource(R.string.day_today)
+    val yesterdayLabel = stringResource(R.string.day_yesterday)
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let {
+        if (!it.isEmpty) it[0] else java.util.Locale.getDefault()
+    }
     androidx.compose.runtime.key(state.rows.size) {
         SectionBoundary(
-            key = state.rows to nonBlankStreamingKeys,
-            prepare = { groupTimeline(state.rows, streaming = state.streaming) },
+            key = listOf(state.rows, nonBlankStreamingKeys, todayLabel, yesterdayLabel, locale),
+            prepare = {
+                groupTimeline(
+                    rows = state.rows,
+                    streaming = state.streaming,
+                    todayLabel = todayLabel,
+                    yesterdayLabel = yesterdayLabel,
+                    locale = locale,
+                )
+            },
             onCrash = onSectionCrash,
         ) { entries ->
     // I2.5: the turn navigator's query map — user inputs in timeline order, with the

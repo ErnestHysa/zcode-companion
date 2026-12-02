@@ -588,4 +588,7 @@
     <string name="work_kind_verifying_goal">verifying goal</string>
     <string name="work_kind_continuing_goal">continuing goal</string>
     <string name="work_kind_steering">steering</string>
+    <!-- VC61-C03: localized timeline day headers -->
+    <string name="day_today">Today</string>
+    <string name="day_yesterday">Yesterday</string>
 </resources>
