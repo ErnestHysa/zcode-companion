@@ -3,6 +3,7 @@ package com.zcode.android.features.tasks
 import com.zcode.android.features.tasks.port.TaskSearchHit
 import com.zcode.android.features.tasks.port.TasksPort
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +70,7 @@ class TaskLifecycleVmTest {
         val port = LifecyclePort()
         val vm = TasksViewModel(port, backgroundScope)
         vm.search("auth")
+        advanceTimeBy(300)
         runCurrent()
         assertTrue("search:auth" in port.calls)
         val hits = vm.state.value.searchResults
@@ -92,6 +94,7 @@ class TaskLifecycleVmTest {
         val port = LifecyclePort()
         val vm = TasksViewModel(port, backgroundScope)
         vm.search("auth")
+        advanceTimeBy(300)
         runCurrent()
         vm.search("")
         runCurrent()

@@ -606,23 +606,28 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         }
     }
 
+    private var searchJob: kotlinx.coroutines.Job? = null
+
     /** The pane's initial limit (the port's desktop-parity default; F-P43-A). */
-    private fun searchAt(query: String, limit: Int) {
-        scope.launch {
+    private fun searchAt(query: String, limit: Int, debounceMs: Long = 0L) {
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            if (debounceMs > 0L) kotlinx.coroutines.delay(debounceMs)
             val result = port.searchTasks(query, limit)
             searchPage.value = TasksViewModel.SearchPage(result.hits, result.total, result.hasMore)
             searchLimit.value = limit
         }
     }
 
-    /** H1.1: a blank query clears; anything else is a live port search. */
+    /** H1.1 + VC61-T07: a blank query clears; non-blank queries debounce 250ms and cancel stale in-flight RPCs. */
     fun search(query: String) {
         searchQuery.value = query
         if (query.isBlank()) {
+            searchJob?.cancel()
             searchPage.value = TasksViewModel.SearchPage()
             return
         }
-        searchAt(query, TasksUiState.SEARCH_LIMIT)
+        searchAt(query, TasksUiState.SEARCH_LIMIT, debounceMs = 250L)
     }
 
     /**
