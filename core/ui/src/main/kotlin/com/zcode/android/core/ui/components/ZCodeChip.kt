@@ -46,6 +46,10 @@ fun ZCodeChip(
         ),
         modifier = modifier
             .defaultMinSize(minWidth = 58.dp)
+            // VC61-D-13: the 10/5 padding around 14sp text computes ~30dp — give the
+            // chip a floor so header targets never shrink below a sane touch height
+            // (full 48dp remains the callers' minTouchTarget() decision).
+            .defaultMinSize(minHeight = 32.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .semantics(mergeDescendants = true) {
                 contentDescription?.let { this.contentDescription = it }
