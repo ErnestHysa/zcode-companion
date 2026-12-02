@@ -110,8 +110,15 @@ fun TerminalScreen(
     // §19.2 scroll anchoring: autoscroll only while at bottom and not paused.
     // §30.5: reduced motion → instant snap (no animation).
     val reducedMotion = com.zcode.android.core.ui.components.rememberReducedMotion()
+    val atBottom by remember {
+        androidx.compose.runtime.derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index
+            last == null || last >= (info.totalItemsCount - 2).coerceAtLeast(0)
+        }
+    }
     LaunchedEffect(snapshot.plainText.size, paused) {
-        if (!paused && snapshot.plainText.isNotEmpty() && !searchMode) {
+        if (!paused && atBottom && snapshot.plainText.isNotEmpty() && !searchMode) {
             if (reducedMotion) listState.scrollToItem(snapshot.plainText.size - 1)
             else listState.animateScrollToItem(snapshot.plainText.size - 1)
         }
