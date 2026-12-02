@@ -591,4 +591,36 @@
     <!-- VC61-C03: localized timeline day headers -->
     <string name="day_today">Today</string>
     <string name="day_yesterday">Yesterday</string>
+    <!-- VC61-C06: localized SendNotice keys for previously keyless fallbacks -->
+    <string name="notice_slash_empty_goal">/goal needs a goal text — e.g. \"/goal finish the report\".</string>
+    <string name="notice_slash_unsupported_goal">The desktop does not support \"/goal %1$s\" here — manage it on the desktop.</string>
+    <string name="notice_slash_plan_with_attachments">Plan mode cannot start with attachments attached — remove them and retry.</string>
+    <string name="notice_plan_switch_failed">Could not switch to plan mode — the plan shortcut was not sent.</string>
+    <string name="notice_send_offline">You\'re offline — the draft is saved on this phone. Reconnect to send.</string>
+    <string name="notice_send_stale">Conversation changed on the desktop — please try again.</string>
+    <string name="notice_send_refused">The desktop refused the send — see diagnostics (fault reason recorded).</string>
+    <string name="notice_send_unknown_kept">Send outcome unknown (connection lost). Retry from the pending list — it will not be duplicated.</string>
+    <string name="notice_send_not_ready">Still syncing — the message wasn\'t sent. Try again in a moment.</string>
+    <string name="notice_slash_offline">You\'re offline — the command was not sent and the draft is preserved.</string>
+    <string name="notice_edit_blank">An edit needs new text — nothing was sent.</string>
+    <string name="notice_edit_sent">Edit sent — the turn is being re-asked.</string>
+    <string name="notice_edit_offline">You\'re offline — the edit was not sent.</string>
+    <string name="notice_edit_stale">The conversation moved on the desktop — the edit was not applied. Try again.</string>
+    <string name="notice_edit_refused">The edit was refused by the desktop (a conflicting change may exist — check on the desktop).</string>
+    <string name="notice_shared_context_discard_offline">Offline — the context was not discarded.</string>
+    <string name="notice_shared_context_discard_refused">The desktop refused the discard.</string>
+    <string name="notice_retry_pending_offline">Still offline — nothing was duplicated.</string>
+    <string name="notice_retry_pending_failed">Retry failed — the message is kept.</string>
+    <string name="notice_stop_offline">Offline — reconnect to stop the agent.</string>
+    <string name="notice_snooze_offline">Offline — the snooze was not sent.</string>
+    <string name="notice_snooze_refused">The desktop refused the snooze.</string>
+    <string name="notice_queue_stale">Queue changed on the desktop — please try again.</string>
+    <string name="notice_answer_refine_requires_text">Add the refinement text first.</string>
+    <string name="notice_answer_not_approvable">This request can\'t be answered here — check the desktop.</string>
+    <string name="notice_answer_retryable_kept">Answer not confirmed — retry when connected.</string>
+    <string name="notice_answer_duplicate_no_op">Answer already in flight — waiting for the desktop.</string>
+    <string name="notice_answers_retryable_kept">Answers not confirmed — retry when connected.</string>
+    <string name="notice_question_not_approvable">This question can\'t be answered here — check the desktop.</string>
+    <string name="notice_replay_offline">Still offline — nothing was duplicated. The messages are kept.</string>
+    <string name="notice_replay_failed">Replay failed — the message is kept (the desktop may have refused it).</string>
 </resources>

@@ -1911,6 +1911,38 @@ fun sendNoticeText(notice: SendNotice): String {
         SendNotice.Key.HOOK_TRUST_APPLIED -> R.string.notice_hook_trust_applied
         // G52 (vc52 Phase 11): the registry-fallback model transition (typed INFO).
         SendNotice.Key.MODEL_TRANSITION -> R.string.notice_model_transition
+        // VC61-C06: every remaining ViewModel notice key
+        SendNotice.Key.SLASH_EMPTY_GOAL -> R.string.notice_slash_empty_goal
+        SendNotice.Key.SLASH_UNSUPPORTED_GOAL -> R.string.notice_slash_unsupported_goal
+        SendNotice.Key.SLASH_PLAN_WITH_ATTACHMENTS -> R.string.notice_slash_plan_with_attachments
+        SendNotice.Key.PLAN_SWITCH_FAILED -> R.string.notice_plan_switch_failed
+        SendNotice.Key.SEND_OFFLINE -> R.string.notice_send_offline
+        SendNotice.Key.SEND_STALE -> R.string.notice_send_stale
+        SendNotice.Key.SEND_REFUSED -> R.string.notice_send_refused
+        SendNotice.Key.SEND_UNKNOWN_KEPT -> R.string.notice_send_unknown_kept
+        SendNotice.Key.SEND_NOT_READY -> R.string.notice_send_not_ready
+        SendNotice.Key.SLASH_OFFLINE -> R.string.notice_slash_offline
+        SendNotice.Key.EDIT_BLANK -> R.string.notice_edit_blank
+        SendNotice.Key.EDIT_SENT -> R.string.notice_edit_sent
+        SendNotice.Key.EDIT_OFFLINE -> R.string.notice_edit_offline
+        SendNotice.Key.EDIT_STALE -> R.string.notice_edit_stale
+        SendNotice.Key.EDIT_REFUSED -> R.string.notice_edit_refused
+        SendNotice.Key.SHARED_CONTEXT_DISCARD_OFFLINE -> R.string.notice_shared_context_discard_offline
+        SendNotice.Key.SHARED_CONTEXT_DISCARD_REFUSED -> R.string.notice_shared_context_discard_refused
+        SendNotice.Key.RETRY_PENDING_OFFLINE -> R.string.notice_retry_pending_offline
+        SendNotice.Key.RETRY_PENDING_FAILED -> R.string.notice_retry_pending_failed
+        SendNotice.Key.STOP_OFFLINE -> R.string.notice_stop_offline
+        SendNotice.Key.SNOOZE_OFFLINE -> R.string.notice_snooze_offline
+        SendNotice.Key.SNOOZE_REFUSED -> R.string.notice_snooze_refused
+        SendNotice.Key.QUEUE_STALE -> R.string.notice_queue_stale
+        SendNotice.Key.ANSWER_REFINE_REQUIRES_TEXT -> R.string.notice_answer_refine_requires_text
+        SendNotice.Key.ANSWER_NOT_APPROVABLE -> R.string.notice_answer_not_approvable
+        SendNotice.Key.ANSWER_RETRYABLE_KEPT -> R.string.notice_answer_retryable_kept
+        SendNotice.Key.ANSWER_DUPLICATE_NO_OP -> R.string.notice_answer_duplicate_no_op
+        SendNotice.Key.ANSWERS_RETRYABLE_KEPT -> R.string.notice_answers_retryable_kept
+        SendNotice.Key.QUESTION_NOT_APPROVABLE -> R.string.notice_question_not_approvable
+        SendNotice.Key.REPLAY_OFFLINE -> R.string.notice_replay_offline
+        SendNotice.Key.REPLAY_FAILED -> R.string.notice_replay_failed
     }
     val args = if (key == SendNotice.Key.ATTACHMENT_FAILED) {
         // N-BO-1 (pass-0 Phase 7): the arg is the TransportFailure diagnostic — a raw

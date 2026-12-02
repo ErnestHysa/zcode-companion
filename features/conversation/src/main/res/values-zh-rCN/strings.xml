@@ -540,4 +540,36 @@
     <!-- VC61-C03: 时间线日期分组标题 -->
     <string name="day_today">今天</string>
     <string name="day_yesterday">昨天</string>
+    <!-- VC61-C06: 补齐全部 SendNotice 的简体中文文案 -->
+    <string name="notice_slash_empty_goal">/goal 需要目标文本 — 例如“/goal finish the report”。</string>
+    <string name="notice_slash_unsupported_goal">桌面端在此不支持“/goal %1$s” — 请在桌面端管理。</string>
+    <string name="notice_slash_plan_with_attachments">携带附件时无法启动计划模式 — 请移除附件后重试。</string>
+    <string name="notice_plan_switch_failed">无法切换到计划模式 — 未发送计划快捷命令。</string>
+    <string name="notice_send_offline">您已离线 — 草稿已保存在此手机上，重新连接后即可发送。</string>
+    <string name="notice_send_stale">桌面端的对话已更改 — 请重试。</string>
+    <string name="notice_send_refused">桌面端拒绝了发送 — 请查看诊断信息（已记录原因）。</string>
+    <string name="notice_send_unknown_kept">发送状态未知（连接已断开）。可从待处理列表重试 — 不会重复发送。</string>
+    <string name="notice_send_not_ready">仍在同步 — 消息未发送，请稍后重试。</string>
+    <string name="notice_slash_offline">您已离线 — 命令未发送，草稿已保留。</string>
+    <string name="notice_edit_blank">编辑需要新的文本 — 未发送任何内容。</string>
+    <string name="notice_edit_sent">已发送编辑 — 正在重新询问该轮。</string>
+    <string name="notice_edit_offline">您已离线 — 编辑未发送。</string>
+    <string name="notice_edit_stale">桌面端的对话已前进 — 编辑未应用，请重试。</string>
+    <string name="notice_edit_refused">桌面端拒绝了编辑（可能存在冲突更改 — 请在桌面端检查）。</string>
+    <string name="notice_shared_context_discard_offline">离线 — 上下文未移除。</string>
+    <string name="notice_shared_context_discard_refused">桌面端拒绝了移除操作。</string>
+    <string name="notice_retry_pending_offline">仍处于离线状态 — 不会重复发送。</string>
+    <string name="notice_retry_pending_failed">重试失败 — 消息已保留。</string>
+    <string name="notice_stop_offline">离线 — 请重新连接以停止智能体。</string>
+    <string name="notice_snooze_offline">离线 — 未发送延后请求。</string>
+    <string name="notice_snooze_refused">桌面端拒绝了延后请求。</string>
+    <string name="notice_queue_stale">桌面端的队列已更改 — 请重试。</string>
+    <string name="notice_answer_refine_requires_text">请先输入改进说明。</string>
+    <string name="notice_answer_not_approvable">此请求无法在此回答 — 请在桌面端查看。</string>
+    <string name="notice_answer_retryable_kept">回答未获确认 — 请连接后重试。</string>
+    <string name="notice_answer_duplicate_no_op">回答正在发送中 — 等待桌面端处理。</string>
+    <string name="notice_answers_retryable_kept">回答未获确认 — 请连接后重试。</string>
+    <string name="notice_question_not_approvable">此问题无法在此回答 — 请在桌面端查看。</string>
+    <string name="notice_replay_offline">仍处于离线状态 — 不会重复发送，消息已保留。</string>
+    <string name="notice_replay_failed">重发失败 — 消息已保留（桌面端可能已拒绝）。</string>
 </resources>

@@ -141,6 +141,16 @@ data class SendNotice(
         HOOK_TRUST_APPLIED,
         // G52 (vc52 Phase 11): the desktop's registry-fallback model transition.
         MODEL_TRANSITION,
+        // VC61-C06: every remaining ViewModel SendNotice path now carries a typed key.
+        SLASH_EMPTY_GOAL, SLASH_UNSUPPORTED_GOAL, SLASH_PLAN_WITH_ATTACHMENTS, PLAN_SWITCH_FAILED,
+        SEND_OFFLINE, SEND_STALE, SEND_REFUSED, SEND_UNKNOWN_KEPT, SEND_NOT_READY, SLASH_OFFLINE,
+        EDIT_BLANK, EDIT_SENT, EDIT_OFFLINE, EDIT_STALE, EDIT_REFUSED,
+        SHARED_CONTEXT_DISCARD_OFFLINE, SHARED_CONTEXT_DISCARD_REFUSED,
+        RETRY_PENDING_OFFLINE, RETRY_PENDING_FAILED, STOP_OFFLINE,
+        SNOOZE_OFFLINE, SNOOZE_REFUSED, QUEUE_STALE,
+        ANSWER_REFINE_REQUIRES_TEXT, ANSWER_NOT_APPROVABLE, ANSWER_RETRYABLE_KEPT,
+        ANSWER_DUPLICATE_NO_OP, ANSWERS_RETRYABLE_KEPT, QUESTION_NOT_APPROVABLE,
+        REPLAY_OFFLINE, REPLAY_FAILED,
     }
 }
 
@@ -630,12 +640,18 @@ class ConversationViewModel(
                     failureNotice = "Goal pause was refused (the goal may not be pausable right now).",
                     failureKey = SendNotice.Key.GOAL_PAUSE_REFUSED,
                 )
-                is SlashDispatch.EmptyGoal -> refuseSlash("/goal needs a goal text — e.g. \"/goal finish the report\".")
+                is SlashDispatch.EmptyGoal -> refuseSlash(
+                    "/goal needs a goal text — e.g. \"/goal finish the report\".",
+                    SendNotice.Key.SLASH_EMPTY_GOAL,
+                )
                 is SlashDispatch.UnsupportedGoal -> refuseSlash(
                     "The desktop does not support \"/goal ${dispatch.action}\" here — manage it on the desktop.",
+                    SendNotice.Key.SLASH_UNSUPPORTED_GOAL,
+                    listOf(dispatch.action),
                 )
                 is SlashDispatch.UnsupportedPlanShortcut -> refuseSlash(
                     "Plan mode cannot start with attachments attached — remove them and retry.",
+                    SendNotice.Key.SLASH_PLAN_WITH_ATTACHMENTS,
                 )
                 is SlashDispatch.PlanShortcut -> {
                     // Desktop: the command only CONFIGURES the shortcut (mode + this
@@ -651,6 +667,7 @@ class ConversationViewModel(
                         else -> _sendNotice.value = SendNotice(
                             "Could not switch to plan mode — the plan shortcut was not sent.",
                             SendNotice.Kind.WARNING,
+                            SendNotice.Key.PLAN_SWITCH_FAILED,
                         )
                     }
                 }
@@ -703,11 +720,13 @@ class ConversationViewModel(
                 _sendNotice.value = SendNotice(
                     "You're offline — the draft is saved on this phone. Reconnect to send.",
                     SendNotice.Kind.WARNING,
+                    SendNotice.Key.SEND_OFFLINE,
                 )
             ConversationPort.SendOutcome.STALE ->
                 _sendNotice.value = SendNotice(
                     "Conversation changed on the desktop — please try again.",
                     SendNotice.Kind.WARNING,
+                    SendNotice.Key.SEND_STALE,
                 )
             ConversationPort.SendOutcome.CONFIRMATION_REQUIRED ->
                 // F-P19-A (pass-0 Phase 6): the held-queue CAS mismatch — the
@@ -722,11 +741,13 @@ class ConversationViewModel(
                 _sendNotice.value = SendNotice(
                     "The desktop refused the send — see diagnostics (fault reason recorded).",
                     SendNotice.Kind.ERROR,
+                    SendNotice.Key.SEND_REFUSED,
                 )
             ConversationPort.SendOutcome.UNKNOWN_KEPT ->
                 _sendNotice.value = SendNotice(
                     "Send outcome unknown (connection lost). Retry from the pending list — it will not be duplicated.",
                     SendNotice.Kind.WARNING,
+                    SendNotice.Key.SEND_UNKNOWN_KEPT,
                 )
             // N-BD-3: the enum-wide exhaustiveness arm — sendText's coordinator path
             // never produces a local gate, but if one ever did, the honest copy is
@@ -735,6 +756,7 @@ class ConversationViewModel(
                 _sendNotice.value = SendNotice(
                     "Still syncing — the message wasn't sent. Try again in a moment.",
                     SendNotice.Kind.WARNING,
+                    SendNotice.Key.SEND_NOT_READY,
                 )
         }
     }
@@ -744,7 +766,7 @@ class ConversationViewModel(
         fire: suspend () -> ConversationPort.SendOutcome,
         originalText: String,
         failureNotice: String,
-        failureKey: SendNotice.Key? = null,
+        failureKey: SendNotice.Key,
         acceptedClearsDraft: Boolean = true,
     ) {
         when (fire()) {
@@ -760,6 +782,7 @@ class ConversationViewModel(
                 _sendNotice.value = SendNotice(
                     "You're offline — the command was not sent and the draft is preserved.",
                     SendNotice.Kind.WARNING,
+                    SendNotice.Key.SLASH_OFFLINE,
                 )
             ConversationPort.SendOutcome.CONFIRMATION_REQUIRED ->
                 // F-P19-A (pass-0 Phase 6): the desktop re-opens the confirmation on
@@ -803,8 +826,8 @@ class ConversationViewModel(
     }
 
     /** Refusal path: NOTHING goes on the wire, the draft is preserved (desktop warn parity). */
-    private fun refuseSlash(notice: String) {
-        _sendNotice.value = SendNotice(notice, SendNotice.Kind.WARNING)
+    private fun refuseSlash(notice: String, key: SendNotice.Key, args: List<String> = emptyList()) {
+        _sendNotice.value = SendNotice(notice, SendNotice.Kind.WARNING, key, args)
     }
 
     // ---------------------------------------------------------------- G26 (vc51): goal affordances
@@ -884,6 +907,7 @@ class ConversationViewModel(
             _sendNotice.value = SendNotice(
                 "An edit needs new text — nothing was sent.",
                 SendNotice.Kind.WARNING,
+                SendNotice.Key.EDIT_BLANK,
             )
             return
         }
@@ -893,22 +917,26 @@ class ConversationViewModel(
                     _sendNotice.value = SendNotice(
                         "Edit sent — the turn is being re-asked.",
                         SendNotice.Kind.INFO,
+                        SendNotice.Key.EDIT_SENT,
                     )
                 }
                 ConversationPort.SendOutcome.BLOCKED_OFFLINE ->
                     _sendNotice.value = SendNotice(
                         "You're offline — the edit was not sent.",
                         SendNotice.Kind.WARNING,
+                        SendNotice.Key.EDIT_OFFLINE,
                     )
                 ConversationPort.SendOutcome.STALE ->
                     _sendNotice.value = SendNotice(
                         "The conversation moved on the desktop — the edit was not applied. Try again.",
                         SendNotice.Kind.WARNING,
+                        SendNotice.Key.EDIT_STALE,
                     )
                 else ->
                     _sendNotice.value = SendNotice(
                         "The edit was refused by the desktop (a conflicting change may exist — check on the desktop).",
                         SendNotice.Kind.ERROR,
+                        SendNotice.Key.EDIT_REFUSED,
                     )
             }
         }
@@ -1339,9 +1367,17 @@ class ConversationViewModel(
             when (port.discardSharedContext(taskId, contextId)) {
                 ConversationPort.SendOutcome.ACCEPTED -> Unit
                 ConversationPort.SendOutcome.BLOCKED_OFFLINE ->
-                    _sendNotice.value = SendNotice("Offline — the context was not discarded.", SendNotice.Kind.WARNING)
+                    _sendNotice.value = SendNotice(
+                        "Offline — the context was not discarded.",
+                        SendNotice.Kind.WARNING,
+                        SendNotice.Key.SHARED_CONTEXT_DISCARD_OFFLINE,
+                    )
                 else ->
-                    _sendNotice.value = SendNotice("The desktop refused the discard.", SendNotice.Kind.ERROR)
+                    _sendNotice.value = SendNotice(
+                        "The desktop refused the discard.",
+                        SendNotice.Kind.ERROR,
+                        SendNotice.Key.SHARED_CONTEXT_DISCARD_REFUSED,
+                    )
             }
         }
     }
@@ -1416,8 +1452,16 @@ class ConversationViewModel(
             when (port.retrySend(commandId)) {
                 ConversationPort.SendOutcome.ACCEPTED -> _sendNotice.value = null
                 ConversationPort.SendOutcome.BLOCKED_OFFLINE ->
-                    _sendNotice.value = SendNotice("Still offline — nothing was duplicated.", SendNotice.Kind.WARNING)
-                else -> _sendNotice.value = SendNotice("Retry failed — the message is kept.", SendNotice.Kind.ERROR)
+                    _sendNotice.value = SendNotice(
+                        "Still offline — nothing was duplicated.",
+                        SendNotice.Kind.WARNING,
+                        SendNotice.Key.RETRY_PENDING_OFFLINE,
+                    )
+                else -> _sendNotice.value = SendNotice(
+                    "Retry failed — the message is kept.",
+                    SendNotice.Kind.ERROR,
+                    SendNotice.Key.RETRY_PENDING_FAILED,
+                )
             }
         }
     }
@@ -1426,7 +1470,11 @@ class ConversationViewModel(
         scope.launch {
             val outcome = port.stopGeneration(taskId)
             if (outcome == ConversationPort.SendOutcome.BLOCKED_OFFLINE) {
-                _sendNotice.value = SendNotice("Offline — reconnect to stop the agent.", SendNotice.Kind.WARNING)
+                _sendNotice.value = SendNotice(
+                    "Offline — reconnect to stop the agent.",
+                    SendNotice.Kind.WARNING,
+                    SendNotice.Key.STOP_OFFLINE,
+                )
             }
         }
     }
@@ -1445,9 +1493,17 @@ class ConversationViewModel(
             when (port.snoozeInteractionAutoResolution(taskId, interactionId)) {
                 ConversationPort.SendOutcome.ACCEPTED -> Unit
                 ConversationPort.SendOutcome.BLOCKED_OFFLINE ->
-                    _sendNotice.value = SendNotice("Offline — the snooze was not sent.", SendNotice.Kind.WARNING)
+                    _sendNotice.value = SendNotice(
+                        "Offline — the snooze was not sent.",
+                        SendNotice.Kind.WARNING,
+                        SendNotice.Key.SNOOZE_OFFLINE,
+                    )
                 else ->
-                    _sendNotice.value = SendNotice("The desktop refused the snooze.", SendNotice.Kind.ERROR)
+                    _sendNotice.value = SendNotice(
+                        "The desktop refused the snooze.",
+                        SendNotice.Kind.ERROR,
+                        SendNotice.Key.SNOOZE_REFUSED,
+                    )
             }
         }
     }
@@ -1459,7 +1515,11 @@ class ConversationViewModel(
     fun sendQueuedNow(queueItemId: String) {
         scope.launch {
             if (port.sendQueuedNow(taskId, queueItemId) == ConversationPort.SendOutcome.STALE) {
-                _sendNotice.value = SendNotice("Queue changed on the desktop — please try again.", SendNotice.Kind.WARNING)
+                _sendNotice.value = SendNotice(
+                    "Queue changed on the desktop — please try again.",
+                    SendNotice.Kind.WARNING,
+                    SendNotice.Key.QUEUE_STALE,
+                )
             }
         }
     }
@@ -1467,7 +1527,11 @@ class ConversationViewModel(
     fun editQueueItem(queueItemId: String, newText: String) {
         scope.launch {
             if (port.editQueueItem(taskId, queueItemId, newText) == ConversationPort.SendOutcome.STALE) {
-                _sendNotice.value = SendNotice("Queue changed on the desktop — please try again.", SendNotice.Kind.WARNING)
+                _sendNotice.value = SendNotice(
+                    "Queue changed on the desktop — please try again.",
+                    SendNotice.Kind.WARNING,
+                    SendNotice.Key.QUEUE_STALE,
+                )
             }
         }
     }
@@ -1476,7 +1540,11 @@ class ConversationViewModel(
 
     private fun queueStaleNotice(outcome: ConversationPort.SendOutcome) {
         if (outcome == ConversationPort.SendOutcome.STALE) {
-            _sendNotice.value = SendNotice("Queue changed on the desktop — please try again.", SendNotice.Kind.WARNING)
+            _sendNotice.value = SendNotice(
+                "Queue changed on the desktop — please try again.",
+                SendNotice.Kind.WARNING,
+                SendNotice.Key.QUEUE_STALE,
+            )
         }
     }
 
@@ -1527,11 +1595,23 @@ class ConversationViewModel(
             try {
                 when (port.answerInteraction(interactionId, optionId, freeText, userInput)) {
                     ConversationPort.AnswerOutcome.REFINE_REQUIRES_TEXT ->
-                        _sendNotice.value = SendNotice("Add the refinement text first.", SendNotice.Kind.WARNING)
+                        _sendNotice.value = SendNotice(
+                            "Add the refinement text first.",
+                            SendNotice.Kind.WARNING,
+                            SendNotice.Key.ANSWER_REFINE_REQUIRES_TEXT,
+                        )
                     ConversationPort.AnswerOutcome.NOT_APPROVABLE ->
-                        _sendNotice.value = SendNotice("This request can't be answered here — check the desktop.", SendNotice.Kind.ERROR)
+                        _sendNotice.value = SendNotice(
+                            "This request can't be answered here — check the desktop.",
+                            SendNotice.Kind.ERROR,
+                            SendNotice.Key.ANSWER_NOT_APPROVABLE,
+                        )
                     ConversationPort.AnswerOutcome.RETRYABLE_KEPT ->
-                        _sendNotice.value = SendNotice("Answer not confirmed — retry when connected.", SendNotice.Kind.WARNING)
+                        _sendNotice.value = SendNotice(
+                            "Answer not confirmed — retry when connected.",
+                            SendNotice.Kind.WARNING,
+                            SendNotice.Key.ANSWER_RETRYABLE_KEPT,
+                        )
                     // T2: the resolved-elsewhere answer is SAYABLE — typed copy, not silence.
                     ConversationPort.AnswerOutcome.ALREADY_RESOLVED ->
                         _sendNotice.value = SendNotice(
@@ -1548,6 +1628,7 @@ class ConversationViewModel(
                         _sendNotice.value = SendNotice(
                             "Answer already in flight — waiting for the desktop.",
                             SendNotice.Kind.INFO,
+                            SendNotice.Key.ANSWER_DUPLICATE_NO_OP,
                         )
                     else -> Unit // SUBMITTED / INERT (button disabled) are silent
                 }
@@ -1578,9 +1659,17 @@ class ConversationViewModel(
             try {
                 when (port.answerUserInputQuestions(interactionId, answers)) {
                     ConversationPort.AnswerOutcome.RETRYABLE_KEPT ->
-                        _sendNotice.value = SendNotice("Answers not confirmed — retry when connected.", SendNotice.Kind.WARNING)
+                        _sendNotice.value = SendNotice(
+                            "Answers not confirmed — retry when connected.",
+                            SendNotice.Kind.WARNING,
+                            SendNotice.Key.ANSWERS_RETRYABLE_KEPT,
+                        )
                     ConversationPort.AnswerOutcome.NOT_APPROVABLE ->
-                        _sendNotice.value = SendNotice("This question can't be answered here — check the desktop.", SendNotice.Kind.ERROR)
+                        _sendNotice.value = SendNotice(
+                            "This question can't be answered here — check the desktop.",
+                            SendNotice.Kind.ERROR,
+                            SendNotice.Key.QUESTION_NOT_APPROVABLE,
+                        )
                     else -> Unit
                 }
             } finally {
@@ -1633,11 +1722,13 @@ class ConversationViewModel(
                     _sendNotice.value = SendNotice(
                         "Still offline — nothing was duplicated. The messages are kept.",
                         SendNotice.Kind.WARNING,
+                        SendNotice.Key.REPLAY_OFFLINE,
                     )
                 else ->
                     _sendNotice.value = SendNotice(
                         "Replay failed — the message is kept (the desktop may have refused it).",
                         SendNotice.Kind.ERROR,
+                        SendNotice.Key.REPLAY_FAILED,
                     )
             }
         }
