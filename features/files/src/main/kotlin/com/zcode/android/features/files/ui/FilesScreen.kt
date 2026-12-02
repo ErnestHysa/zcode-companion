@@ -128,13 +128,15 @@ fun FilesScreen(
         }
     }
 
-    suspend fun load(path: String) {
-        loading = true
-        error = null
+    suspend fun load(path: String, silent: Boolean = false) {
+        if (!silent) {
+            loading = true
+            error = null
+        }
         val result = port.list(path)
-        entries = result.entries
+        if (result.entries != entries) entries = result.entries
         error = result.error
-        loading = false
+        if (!silent) loading = false
     }
 
     val noWorkspaceMsg = stringResource(R.string.files_no_workspace)
@@ -162,7 +164,7 @@ fun FilesScreen(
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(5_000)
-            if (root != null && viewer == null && !loading) load(currentPath())
+            if (root != null && viewer == null && !loading) load(currentPath(), silent = true)
         }
     }
 
