@@ -72,6 +72,9 @@ object ZCodeMotion {
     val Collapse: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
     const val CollapseMs: Int = 300
 
+    /** Skeleton shimmer half-cycle (States.kt SkeletonBar): 900ms reverse-repeat. */
+    const val ShimmerMs: Int = 900
+
     /** Draft-prompt waterfall: 260ms. */
     val Waterfall: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     const val WaterfallMs: Int = 260

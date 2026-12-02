@@ -49,7 +49,7 @@ fun SectionHeader(text: String, modifier: Modifier = Modifier) {
         text = text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp),
+        modifier = modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp), // VC61-D-14: on the 4-step rhythm
     )
 }
 
@@ -185,7 +185,7 @@ fun SkeletonBar(modifier: Modifier = Modifier) {
         val a by transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.45f,
-            animationSpec = infiniteRepeatable(tween(900, easing = ZCodeMotion.Collapse), RepeatMode.Reverse),
+            animationSpec = infiniteRepeatable(tween(ZCodeMotion.ShimmerMs, easing = ZCodeMotion.Collapse), RepeatMode.Reverse),
             label = "skeletonAlpha",
         )
         a
