@@ -150,4 +150,39 @@ class UserInputQuestionShapesTest {
             row.size.height >= 48f * rule.density.density - 0.5f,
         )
     }
+
+    @Test
+    fun `VC61-C05 known protocol option ids render consequence copy while unknown ids stay verbatim`() {
+        val interaction = PendingInteraction(
+            interactionId = "shape-consequence",
+            kind = PendingInteraction.Kind.USER_INPUT,
+            anchorRowId = null,
+            createdAtMs = 1L,
+            permission = null,
+            userInput = PendingInteraction.UserInputPayload(
+                prompt = null,
+                freeText = false,
+                sensitive = false,
+                options = listOf(PermissionOption("allowOnce"), PermissionOption("customFutureOpt")),
+                questions = emptyList(),
+                toolName = null,
+                raw = buildJsonObject {},
+            ),
+            raw = buildJsonObject {},
+        )
+        setContent(interaction)
+
+        val allowText = node("userinput_option_allowOnce")
+            .config.getOrElse(SemanticsProperties.Text) { emptyList() }
+            .joinToString("") { it.text }
+        assertTrue(
+            "allowOnce must render consequence copy, not raw id (got '$allowText')",
+            allowText.contains("Allow once") && !allowText.contains("allowOnce"),
+        )
+
+        val unknownText = node("userinput_option_customFutureOpt")
+            .config.getOrElse(SemanticsProperties.Text) { emptyList() }
+            .joinToString("") { it.text }
+        assertEquals("customFutureOpt", unknownText)
+    }
 }

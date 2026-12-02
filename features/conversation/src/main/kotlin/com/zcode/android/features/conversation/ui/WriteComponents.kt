@@ -408,6 +408,17 @@ private fun consequenceLabel(option: PermissionOption, payload: PendingInteracti
         PermissionOption.Semantics.OTHER -> stringResource(R.string.consequence_other)
     }
 
+/** VC61-C05: map known protocol option ids in generic user-input cards to consequence copy; keep raw id only for unknowns (INV-8). */
+@Composable
+private fun userInputOptionLabel(option: PermissionOption): String = when (option.semantics) {
+    PermissionOption.Semantics.ALLOW_ONCE -> stringResource(R.string.consequence_allow_once)
+    PermissionOption.Semantics.ALLOW_ALWAYS -> stringResource(R.string.consequence_allow_always)
+    PermissionOption.Semantics.ALLOW_PROJECT -> stringResource(R.string.consequence_allow_project)
+    PermissionOption.Semantics.DENY -> stringResource(R.string.consequence_deny)
+    PermissionOption.Semantics.REFINE -> stringResource(R.string.consequence_refine)
+    PermissionOption.Semantics.OTHER -> option.label?.takeIf { it.isNotBlank() } ?: option.optionId
+}
+
 // ------------------------------------------------------------------ user-input card
 
 /**
@@ -600,7 +611,7 @@ fun UserInputCard(
                                     enabled = !busy,
                                 )
                                 Text(
-                                    text = option.optionId,
+                                    text = userInputOptionLabel(option),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
