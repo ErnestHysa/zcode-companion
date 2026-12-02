@@ -105,8 +105,13 @@ fun AutomationsSection(
     val offpeakDeleteFailedCopy = stringResource(R.string.offpeak_delete_failed)
 
     suspend fun load() {
-        lists = port.lists()
-        loading = false
+        try {
+            lists = runCatching { port.lists() }.getOrElse { err ->
+                AutomationsPort.Lists(null, null, err.message ?: "connection_error")
+            }
+        } finally {
+            loading = false
+        }
     }
     // Connect-race + F-VC57-C: do NOT fire listAutomations/off-peak RPCs while the
     // transport is disconnected/recovering (mirroring WorkflowsHub). Firing during
@@ -156,16 +161,17 @@ fun AutomationsSection(
         }
         Spacer(Modifier.height(4.dp))
         when {
-            loading -> Text(
-                stringResource(R.string.automations_loading),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            // F5: an errored channel is not a capability statement — classify it.
-            lists?.error != null -> Text(
-                friendlyFaultMessage(lists?.error),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            loading -> com.zcode.android.core.ui.components.LoadingSkeleton(rows = 2)
+            // F5 + VC61-T06: an errored channel is not a capability statement — classify it
+            // and offer an inline retry affordance so a mid-call throw never wedges loading.
+            lists?.error != null -> com.zcode.android.core.ui.components.AttentionStrip(
+                title = friendlyFaultMessage(lists?.error),
+                tone = com.zcode.android.core.ui.components.StatusTone.ERROR,
+                actionLabel = stringResource(com.zcode.android.core.ui.R.string.action_retry),
+                onAction = {
+                    loading = true
+                    refresh()
+                },
                 modifier = Modifier.testTag("automations_error"),
             )
             lists?.automations?.isEmpty() == true -> Text(
