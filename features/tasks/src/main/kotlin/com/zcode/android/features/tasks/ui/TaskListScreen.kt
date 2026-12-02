@@ -923,7 +923,7 @@ fun TaskListScreen(
                 com.zcode.android.core.ui.components.ZCodeButton(
                     onClick = {
                         val id = target.taskId
-                        val t = renameText
+                        val t = renameText.trim()
                         renameFor = null
                         if (t.isNotBlank()) onRenameTask(id, t)
                     },
