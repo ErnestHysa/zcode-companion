@@ -9,6 +9,7 @@
     <string name="git_binary_changed">binary file changed</string>
     <string name="git_diff_truncated">diff truncated by the desktop</string>
     <string name="git_no_textual_diff">No textual diff available (availability: %1$s).</string>
+    <string name="git_diff_failed">Could not load diff</string>
     <string name="git_section_unstaged">Unstaged</string>
     <string name="git_section_staged">Staged</string>
     <string name="git_dirty_marker">"  • dirty"</string>

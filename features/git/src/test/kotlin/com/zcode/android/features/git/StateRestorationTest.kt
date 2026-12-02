@@ -58,7 +58,9 @@ class StateRestorationTest {
         rule.waitForIdle()
         rule.onNodeWithTag("git_list").performScrollToNode(hasTestTag("git_change_src/main.rs"))
         rule.waitForIdle()
-        assertTrue(rule.onAllNodesWithTag("git_diff_loading").fetchSemanticsNodes().isNotEmpty())
+        // VC61-G02: null diff resolves to the failed ErrorState (no perpetual skeleton).
+        assertTrue(rule.onAllNodesWithTag("git_diff_loading").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("git_diff_error").fetchSemanticsNodes().isNotEmpty())
 
         restorer.emulateSavedInstanceStateRestore()
         rule.waitForIdle()
@@ -66,7 +68,39 @@ class StateRestorationTest {
         rule.waitForIdle()
         assertTrue(
             "the expanded diff must survive the restore",
-            rule.onAllNodesWithTag("git_diff_loading").fetchSemanticsNodes().isNotEmpty(),
+            rule.onAllNodesWithTag("git_diff_error").fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    @Test
+    fun `refused inline diff shows error face with retry that re-fires diff`() {
+        var diffCalls = 0
+        val retryPort = object : GitPort {
+            override suspend fun summary(): GitSummary? = GitSummary("/ws", "main", "origin/main", "branch", 0, 0, true, true, true)
+            override suspend fun changes(sourceId: String): List<GitChangeEntry> = if (sourceId == "unstaged") listOf(
+                GitChangeEntry(path = "/ws/src/main.rs", repoRelativePath = "src/main.rs", kind = "modified", section = "unstaged", added = 3, removed = 1),
+            ) else emptyList()
+            override suspend fun diff(path: String, staged: Boolean?): GitFileDiff? {
+                diffCalls++
+                return null
+            }
+            override suspend fun commits(skip: Int, maxCount: Int): GitPort.CommitsPage = GitPort.CommitsPage(emptyList<GitCommit>(), false)
+            override fun workspacePath(): String? = "/ws"
+        }
+        rule.setContent { ZCodeTheme { GitScreen(port = retryPort) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("git_list").performScrollToNode(hasTestTag("git_change_src/main.rs"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("git_change_src/main.rs").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithTag("git_diff_loading").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag("git_diff_error").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(diffCalls == 1)
+
+        rule.onNodeWithTag("git_list").performScrollToNode(hasTestTag("git_diff_retry"))
+        rule.waitForIdle()
+        rule.onNodeWithTag("git_diff_retry").performClick()
+        rule.waitForIdle()
+        assertTrue("retry must re-fire diff", diffCalls == 2)
     }
 }

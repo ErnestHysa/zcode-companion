@@ -885,14 +885,23 @@ private fun ChangeRow(
     }
 }
 
+private sealed interface DiffUi {
+    data object Loading : DiffUi
+    data class Content(val diff: GitFileDiff) : DiffUi
+    data object Failed : DiffUi
+}
+
 @Composable
 private fun InlineDiff(
     path: String,
     staged: Boolean,
     load: suspend () -> GitFileDiff?,
 ) {
-    val content by produceState<GitFileDiff?>(initialValue = null, key1 = path, key2 = staged) {
-        value = load()
+    var reloadKey by remember(path, staged) { mutableStateOf(0) }
+    val state by produceState<DiffUi>(initialValue = DiffUi.Loading, key1 = Triple(path, staged, reloadKey)) {
+        value = DiffUi.Loading
+        val loaded = runCatching { load() }.getOrNull()
+        value = if (loaded != null) DiffUi.Content(loaded) else DiffUi.Failed
     }
     Column(
         Modifier
@@ -900,17 +909,28 @@ private fun InlineDiff(
             .padding(start = 22.dp, bottom = 4.dp)
             .testTag("git_inline_diff"),
     ) {
-        when {
-            content == null -> com.zcode.android.core.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.6f).testTag("git_diff_loading"))
-            content!!.availability == "binary" -> Text(stringResource(R.string.git_binary_changed), style = MaterialTheme.typography.labelSmall)
-            content!!.availability == "truncated" ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.git_diff_truncated), style = MaterialTheme.typography.labelSmall)
-                    DiffBody(content!!.patch.orEmpty())
+        when (val s = state) {
+            DiffUi.Loading -> com.zcode.android.core.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.6f).testTag("git_diff_loading"))
+            DiffUi.Failed -> com.zcode.android.core.ui.components.ErrorState(
+                title = stringResource(R.string.git_diff_failed),
+                onRetry = { reloadKey++ },
+                retryTestTag = "git_diff_retry",
+                modifier = Modifier.testTag("git_diff_error"),
+            )
+            is DiffUi.Content -> {
+                val content = s.diff
+                when {
+                    content.availability == "binary" -> Text(stringResource(R.string.git_binary_changed), style = MaterialTheme.typography.labelSmall)
+                    content.availability == "truncated" ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(stringResource(R.string.git_diff_truncated), style = MaterialTheme.typography.labelSmall)
+                            DiffBody(content.patch.orEmpty())
+                        }
+                    content.patch.isNullOrBlank() ->
+                        Text(stringResource(R.string.git_no_textual_diff, content.availability), style = MaterialTheme.typography.labelSmall)
+                    else -> DiffBody(content.patch.orEmpty())
                 }
-            content!!.patch.isNullOrBlank() ->
-                Text(stringResource(R.string.git_no_textual_diff, content!!.availability), style = MaterialTheme.typography.labelSmall)
-            else -> DiffBody(content!!.patch.orEmpty())
+            }
         }
     }
 }
