@@ -129,6 +129,17 @@
     <string name="a11y_expanded">Expanded</string>
     <string name="a11y_collapsed">Collapsed</string>
     <string name="diff_tap_to_expand">Tap to expand</string>
+    <!-- VC61 (G-13): localized diff faces + a11y fragments. -->
+    <string name="diff_empty">No file changes recorded for this turn.</string>
+    <string name="diff_large_file">Large diff — %1$d changed lines — open the per-file view on the desktop</string>
+    <string name="diff_binary">Binary file changed</string>
+    <string name="diff_unnamed_file">(unnamed file)</string>
+    <string name="diff_a11y_for">diff for %1$s</string>
+    <string name="diff_a11y_counts">, %1$d added, %2$d removed</string>
+    <string name="diff_a11y_binary">, binary file</string>
+    <string name="diff_a11y_new">, new file</string>
+    <string name="diff_a11y_deleted">, deleted file</string>
+    <string name="diff_a11y_renamed">, renamed from %1$s</string>
     <!-- Phase 6C (L7): the section-scoped error boundary -->
     <string name="section_broken_title">This area broke</string>
     <string name="section_broken_body">Other areas keep working — retry this section.</string>

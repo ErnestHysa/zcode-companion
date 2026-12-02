@@ -108,6 +108,16 @@
     <string name="a11y_expanded">已展开</string>
     <string name="a11y_collapsed">已折叠</string>
     <string name="diff_tap_to_expand">点按展开</string>
+    <string name="diff_empty">本轮没有记录文件更改。</string>
+    <string name="diff_large_file">大型 diff — %1$d 行更改 — 请在桌面端打开单文件视图</string>
+    <string name="diff_binary">二进制文件已更改</string>
+    <string name="diff_unnamed_file">（未命名文件）</string>
+    <string name="diff_a11y_for">diff：%1$s</string>
+    <string name="diff_a11y_counts">，+%1$d，-%2$d</string>
+    <string name="diff_a11y_binary">，二进制文件</string>
+    <string name="diff_a11y_new">，新文件</string>
+    <string name="diff_a11y_deleted">，已删除文件</string>
+    <string name="diff_a11y_renamed">，重命名自 %1$s</string>
     <!-- Phase 6C (L7): the section-scoped error boundary -->
     <string name="section_broken_title">此区域出现问题</string>
     <string name="section_broken_body">其他区域不受影响 — 可重试此区域。</string>
