@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -244,7 +246,14 @@ fun BranchSheet(
                         TextButton(onClick = { onSwitch(b.name) }, modifier = Modifier.testTag("branch_switch_${b.name}")) {
                             Text(stringResource(R.string.branches_switch))
                         }
-                    } else Text("✓", color = MaterialTheme.colorScheme.primary)
+                    } else {
+                        val currentLabel = stringResource(R.string.branches_current)
+                        Text(
+                            "✓",
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.semantics { contentDescription = currentLabel },
+                        )
+                    }
                 },
                 modifier = Modifier.testTag("branch_row_${b.name}"),
             )

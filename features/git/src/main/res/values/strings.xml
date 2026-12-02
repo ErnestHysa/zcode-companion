@@ -71,6 +71,7 @@
     <string name="branches_create">Create &amp; switch</string>
     <string name="branches_switch">Switch</string>
     <string name="branches_switched">Switched to %1$s</string>
+    <string name="branches_current">Current branch</string>
     <string name="branch_issue_tracked_changes_would_be_overwritten">Tracked changes would be overwritten.</string>
     <string name="branch_issue_untracked_changes_would_be_overwritten">Untracked files would be overwritten.</string>
     <string name="branch_issue_branch_already_exists">Branch already exists.</string>
