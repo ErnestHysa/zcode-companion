@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -86,8 +87,9 @@ class GitRefusalSurfaceUiTest {
         openCommitSheet(port)
         rule.onNodeWithTag("commit_generate").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("commit_generate_refusal")
-        rule.onNodeWithText("fault.git.notAvailable")
+        rule.onNodeWithTag("commit_generate_refusal").assertIsDisplayed()
+        // VC61-G03: raw transport fault codes are mapped through friendlyFaultMessage, never shown verbatim.
+        rule.onAllNodesWithText("fault.git.notAvailable").assertCountEquals(0)
         kotlin.test.assertEquals(1, port.generateCalls, "the generate wire FIRED (the outcome just refused)")
     }
 
@@ -108,7 +110,8 @@ class GitRefusalSurfaceUiTest {
         rule.waitForIdle()
         rule.onNodeWithTag("git_history_error")
         rule.onNodeWithText("History unavailable — the desktop refused the read")
-        rule.onNodeWithText("fault.git.notAvailable")
+        // VC61-G03: raw fault.* string must not reach the UI verbatim.
+        rule.onAllNodesWithText("fault.git.notAvailable").assertCountEquals(0)
     }
 
     @Test

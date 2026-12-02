@@ -114,7 +114,7 @@ fun CommitSheet(
         // the button does nothing is the recorded defect face.
         generateRefusal?.let { refusal ->
             Text(
-                refusal,
+                com.zcode.android.core.ui.components.friendlyFaultMessage(refusal),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 16.dp).testTag("commit_generate_refusal"),

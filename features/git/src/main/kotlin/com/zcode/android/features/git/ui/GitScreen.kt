@@ -234,7 +234,7 @@ fun GitScreen(
             item(key = "changes-error") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        errorText,
+                        com.zcode.android.core.ui.components.friendlyFaultMessage(errorText),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.testTag("git_changes_error"),
@@ -352,7 +352,7 @@ fun GitScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                ui.comparisonError.orEmpty(),
+                                com.zcode.android.core.ui.components.friendlyFaultMessage(ui.comparisonError),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -436,7 +436,7 @@ fun GitScreen(
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
-                            ui.historyError.orEmpty(),
+                            com.zcode.android.core.ui.components.friendlyFaultMessage(ui.historyError),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
