@@ -209,6 +209,12 @@ val LightZaiScheme: ColorScheme = lightColorScheme(
     onSecondaryContainer = ZCodeColorsZaiLight.text,
     tertiary = ZCodeColorsZaiLight.statusInfo,
     onTertiary = Color.White,
+    // VC61-D1 (C-04): the designed container family — M3's stock tertiaryContainer was
+    // never defined in any scheme, so the AskUserQuestion card painted the baseline
+    // lavender off-token in every theme. Map it to the same accentSoft step the sibling
+    // pinned cards use through secondaryContainer.
+    tertiaryContainer = ZCodeColorsZaiLight.accentSoft,
+    onTertiaryContainer = ZCodeColorsZaiLight.text,
     background = ZCodeColorsZaiLight.bg,
     onBackground = ZCodeColorsZaiLight.text,
     surface = ZCodeColorsZaiLight.surface,
@@ -246,6 +252,9 @@ val DarkZaiScheme: ColorScheme = darkColorScheme(
     onSecondaryContainer = ZCodeColorsZaiDark.text,
     tertiary = ZCodeColorsZaiDark.statusInfo,
     onTertiary = Color(0xFF0B2540),
+    // VC61-D1 (C-04): designed tertiary container pair — see LightZaiScheme.
+    tertiaryContainer = ZCodeColorsZaiDark.accentSoft,
+    onTertiaryContainer = ZCodeColorsZaiDark.text,
     background = ZCodeColorsZaiDark.bg,
     onBackground = ZCodeColorsZaiDark.text,
     surface = ZCodeColorsZaiDark.surface,
@@ -284,6 +293,9 @@ val LightScheme: ColorScheme = lightColorScheme(
     onSecondaryContainer = ZCodeColorsLight.text,
     tertiary = ZCodeColorsLight.statusInfo,
     onTertiary = Color.White,
+    // VC61-D1 (C-04): designed tertiary container pair — see LightZaiScheme.
+    tertiaryContainer = ZCodeColorsLight.accentSoft,
+    onTertiaryContainer = ZCodeColorsLight.text,
     background = ZCodeColorsLight.bg,
     onBackground = ZCodeColorsLight.text,
     surface = ZCodeColorsLight.surface,
@@ -323,6 +335,9 @@ val DarkScheme: ColorScheme = darkColorScheme(
     onSecondaryContainer = ZCodeColorsDark.text,
     tertiary = ZCodeColorsDark.statusInfo,
     onTertiary = Color(0xFF0B2540),
+    // VC61-D1 (C-04): designed tertiary container pair — see LightZaiScheme.
+    tertiaryContainer = ZCodeColorsDark.accentSoft,
+    onTertiaryContainer = ZCodeColorsDark.text,
     background = ZCodeColorsDark.bg,
     onBackground = ZCodeColorsDark.text,
     surface = ZCodeColorsDark.surface,

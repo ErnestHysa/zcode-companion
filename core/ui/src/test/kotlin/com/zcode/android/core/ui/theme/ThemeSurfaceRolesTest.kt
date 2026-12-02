@@ -146,6 +146,32 @@ class ThemeSurfaceRolesTest {
     }
 
     @Test
+    fun `VC61 C-04 - tertiaryContainer resolves to the designed accentSoft pair in all four schemes`() {
+        // The AskUserQuestion card paints tertiaryContainer; before VC61 the role was
+        // unmapped in every scheme, so the card rendered M3's stock lavender off-token.
+        // The designed mapping matches the sibling pinned cards (secondaryContainer =
+        // accentSoft, onSecondaryContainer = text).
+        val schemes = mapOf(
+            "light" to LightScheme,
+            "dark" to DarkScheme,
+            "zaiLight" to LightZaiScheme,
+            "zaiDark" to DarkZaiScheme,
+        )
+        schemes.forEach { (name, s) ->
+            assertEquals(
+                "$name: tertiaryContainer must be the designed accentSoft, not the M3 baseline",
+                s.secondaryContainer.toArgb(),
+                s.tertiaryContainer.toArgb(),
+            )
+            assertEquals(
+                "$name: onTertiaryContainer must be the designed text token",
+                s.onSecondaryContainer.toArgb(),
+                s.onTertiaryContainer.toArgb(),
+            )
+        }
+    }
+
+    @Test
     fun `pixel pin - the dialog container role reaches the pixels through ZCodeTheme`() {
         var expected: Color? = null
         rule.setContent {
