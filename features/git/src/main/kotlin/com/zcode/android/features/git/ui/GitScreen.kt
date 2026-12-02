@@ -975,15 +975,15 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
     val failedCopy = stringResource(R.string.checkpoint_failed)
     val restoredFmt = stringResource(R.string.checkpoint_restored, 0)
 
-    // F-VC59-C: probe support ONCE — Desktop 3.18.1 has no checkpoint channel
-    // (`Method not found`), and the card rendered a Create button that could only
-    // ever fail there. Unsupported → the card renders NOTHING (the LazyColumn item
-    // collapses to zero height).
+    // F-VC59-C / VC61-G01: probe support ONCE — Desktop 3.18.1 has no checkpoint channel
+    // (`Method not found`). Gate rendering AND hydration on `supported == true` so:
+    // (1) while probing (`null`) nothing flashes, and (2) `listCheckpoints()` never fires
+    // until support is confirmed.
     var supported by remember(port) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(port) {
         supported = runCatching { port.checkpointsSupported() }.getOrDefault(true)
     }
-    if (supported == false) return
+    if (supported != true) return
 
     var checkpoints by remember { mutableStateOf<List<com.zcode.android.domain.model.CheckpointMeta>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -999,7 +999,8 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
     // restart stay listed and restorable. Empty hydration (older hosts) keeps the
     // session-only note honest.
     var hostHistoryEmpty by remember { mutableStateOf(true) }
-    LaunchedEffect(port) {
+    LaunchedEffect(port, supported) {
+        if (supported != true) return@LaunchedEffect
         val host = runCatching { port.listCheckpoints() }.getOrDefault(emptyList())
         hostHistoryEmpty = host.isEmpty()
         if (host.isNotEmpty()) {

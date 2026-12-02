@@ -174,4 +174,62 @@ class CheckpointsCardUiTest {
         rule.onAllNodesWithTag("git_checkpoints").assertCountEquals(0)
         rule.onAllNodesWithTag("checkpoint_create").assertCountEquals(0)
     }
+
+    @Test
+    fun `VC61-G01 - unsupported host probes once and never calls listCheckpoints or flashes`() {
+        var probeCalls = 0
+        var listCalls = 0
+        val gate = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        val counting = object : GitPort {
+            override suspend fun checkpointsSupported(): Boolean {
+                probeCalls += 1
+                return gate.await()
+            }
+            override suspend fun listCheckpoints(): List<CheckpointMeta> {
+                listCalls += 1
+                return emptyList()
+            }
+            override suspend fun summary(): GitSummary? = GitSummary("/ws", "main", "origin/main", "branch", 0, 0, false, true, true)
+            override suspend fun changes(sourceId: String) = emptyList<GitChangeEntry>()
+            override suspend fun diff(path: String, staged: Boolean?): GitFileDiff? = null
+            override suspend fun commits(skip: Int, maxCount: Int): GitPort.CommitsPage = GitPort.CommitsPage(emptyList(), false)
+            override fun workspacePath(): String? = "/ws"
+        }
+        rule.setContent { ZCodeTheme { GitScreen(port = counting) } }
+        // Before the probe resolves: no card flash, no listCheckpoints call.
+        rule.onAllNodesWithTag("git_checkpoints").assertCountEquals(0)
+        kotlin.test.assertEquals(0, listCalls)
+
+        gate.complete(false)
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("git_checkpoints").assertCountEquals(0)
+        kotlin.test.assertEquals(1, probeCalls)
+        kotlin.test.assertEquals(0, listCalls)
+    }
+
+    @Test
+    fun `VC61-G01 - supported host probes once and hydrates once per composition`() {
+        var probeCalls = 0
+        var listCalls = 0
+        val counting = object : GitPort {
+            override suspend fun checkpointsSupported(): Boolean {
+                probeCalls += 1
+                return true
+            }
+            override suspend fun listCheckpoints(): List<CheckpointMeta> {
+                listCalls += 1
+                return emptyList()
+            }
+            override suspend fun summary(): GitSummary? = GitSummary("/ws", "main", "origin/main", "branch", 0, 0, false, true, true)
+            override suspend fun changes(sourceId: String) = emptyList<GitChangeEntry>()
+            override suspend fun diff(path: String, staged: Boolean?): GitFileDiff? = null
+            override suspend fun commits(skip: Int, maxCount: Int): GitPort.CommitsPage = GitPort.CommitsPage(emptyList(), false)
+            override fun workspacePath(): String? = "/ws"
+        }
+        rule.setContent { ZCodeTheme { GitScreen(port = counting) } }
+        rule.waitForIdle()
+        rule.onNodeWithTag("git_checkpoints").assertIsDisplayed()
+        kotlin.test.assertEquals(1, probeCalls)
+        kotlin.test.assertEquals(1, listCalls)
+    }
 }
