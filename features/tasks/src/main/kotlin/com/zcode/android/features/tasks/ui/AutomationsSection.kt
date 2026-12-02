@@ -509,7 +509,7 @@ private fun AutomationLine(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onClick = onRunNow, enabled = !busy, modifier = Modifier.testTag("automation_run_${a.automationId}")) {
+        TextButton(onClick = onRunNow, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("automation_run_${a.automationId}")) {
             if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(14.dp).testTag("automation_run_busy_${a.automationId}"),
@@ -520,24 +520,24 @@ private fun AutomationLine(
             Text(stringResource(R.string.automation_run_now), style = MaterialTheme.typography.labelSmall)
         }
         if (terminal) {
-            TextButton(onClick = onRestart, enabled = !busy, modifier = Modifier.testTag("automation_restart_${a.automationId}")) {
+            TextButton(onClick = onRestart, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("automation_restart_${a.automationId}")) {
                 Text(stringResource(R.string.automation_restart), style = MaterialTheme.typography.labelSmall)
             }
         } else {
-            TextButton(onClick = { onToggle(!a.enabled) }, enabled = !busy, modifier = Modifier.testTag("automation_pause_${a.automationId}")) {
+            TextButton(onClick = { onToggle(!a.enabled) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("automation_pause_${a.automationId}")) {
                 Text(stringResource(if (a.enabled) R.string.automation_pause else R.string.automation_resume), style = MaterialTheme.typography.labelSmall)
             }
         }
-        TextButton(onClick = onHistory, modifier = Modifier.testTag("automation_history_${a.automationId}")) {
+        TextButton(onClick = onHistory, modifier = Modifier.heightIn(min = 48.dp).testTag("automation_history_${a.automationId}")) {
             Text(stringResource(R.string.automation_history), style = MaterialTheme.typography.labelSmall)
         }
-        TextButton(onClick = onEdit, modifier = Modifier.testTag("automation_edit_${a.automationId}")) {
+        TextButton(onClick = onEdit, modifier = Modifier.heightIn(min = 48.dp).testTag("automation_edit_${a.automationId}")) {
             Text(stringResource(R.string.automation_edit), style = MaterialTheme.typography.labelSmall)
         }
         TextButton(
             onClick = onDelete,
             enabled = !busy,
-            modifier = Modifier.testTag("automation_delete_${a.automationId}"),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("automation_delete_${a.automationId}"),
             colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
         ) {
             Text(stringResource(R.string.automation_delete), style = MaterialTheme.typography.labelSmall)
