@@ -435,7 +435,9 @@ private fun AccountSignInScreen(s: PairingFlow.State.AccountSignIn, vm: PairingV
             }
             if (!s.error.isNullOrBlank()) {
                 Text(
-                    s.error,
+                    // VC61-S-06: localized copy rides the key; English stays the fallback.
+                    s.errorKey?.let { stringResource(com.zcode.android.core.ui.components.userMessageRes(it)) }
+                        ?: s.error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("oauth-error"),
@@ -530,7 +532,10 @@ private fun DevicePickerScreen(s: PairingFlow.State.DevicePicker, vm: PairingVie
             }
             if (!s.error.isNullOrBlank()) {
                 Text(
-                    s.error,
+                    // VC61-S-06: the localized copy rides the key; the English state
+                    // message stays the fallback.
+                    s.errorKey?.let { stringResource(com.zcode.android.core.ui.components.userMessageRes(it)) }
+                        ?: s.error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.testTag("devices-error"),

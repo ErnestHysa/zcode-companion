@@ -137,6 +137,8 @@ object PairingFlow {
             val selectedRegion: AuthRegion = AuthRegion.GLOBAL,
             val waitingInBrowser: Boolean = false,
             val error: String? = null,
+            // VC61-S-06: localized failure copy (the English [error] stays the fallback).
+            val errorKey: com.zcode.android.core.common.error.UserMessageKey? = null,
             val requireE7Consent: Boolean = false,
             val offerBiometricEnrollment: Boolean = false,
         ) : State() {
@@ -151,6 +153,8 @@ object PairingFlow {
             val devices: List<RemoteDeviceView> = emptyList(),
             val loading: Boolean = true,
             val error: String? = null,
+            // VC61-S-06: localized failure copy (the English [error] stays the fallback).
+            val errorKey: com.zcode.android.core.common.error.UserMessageKey? = null,
         ) : State() {
             override val link: LinkView? = null
         }
@@ -234,7 +238,12 @@ object PairingFlow {
         object OpenDevicePicker : Event()
         object RefreshDevices : Event()
         data class DevicesLoaded(val devices: List<RemoteDeviceView>) : Event()
-        data class DevicesLoadFailed(val message: String, val authRequired: Boolean = false) : Event()
+        data class DevicesLoadFailed(
+        val message: String,
+        val authRequired: Boolean = false,
+        // VC61-S-06: localized failure copy.
+        val messageKey: com.zcode.android.core.common.error.UserMessageKey? = null,
+    ) : Event()
         data class SelectRemoteDevice(val device: RemoteDeviceView) : Event()
         object SignOutAccount : Event()
 
@@ -347,8 +356,9 @@ object PairingFlow {
                     pendingLink = null,
                     origin = state.account.origin.ifBlank { DEFAULT_ORIGIN },
                     error = event.message,
+                    errorKey = event.messageKey,
                 )
-                else -> state.copy(loading = false, error = event.message)
+                else -> state.copy(loading = false, error = event.message, errorKey = event.messageKey)
             }
             is Event.SelectRemoteDevice -> State.Validating
             is Event.SignOutAccount -> State.Welcome(resumedLink(state), account = null)

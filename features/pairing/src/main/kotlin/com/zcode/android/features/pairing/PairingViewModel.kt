@@ -192,10 +192,16 @@ class PairingViewModel(
                         PairingFlow.Event.DevicesLoadFailed(
                             message = "Your ZCode session expired — sign in again",
                             authRequired = true,
+                            // VC61-S-06: localized copy rides the key.
+                            messageKey = com.zcode.android.core.common.error.UserMessageKey.ACCOUNT_SIGN_IN_REQUIRED,
                         ),
                     )
                 is PairingPort.DeviceListOutcome.Failed ->
-                    dispatch(PairingFlow.Event.DevicesLoadFailed(res.message, authRequired = false))
+                    dispatch(PairingFlow.Event.DevicesLoadFailed(
+                        res.message,
+                        authRequired = false,
+                        messageKey = com.zcode.android.core.common.error.UserMessageKey.DESKTOP_UNREACHABLE,
+                    ))
             }
         }
     }
@@ -218,6 +224,8 @@ class PairingViewModel(
                 PairingPort.ConnectOutcome.Failure(
                     PairingFlow.ErrorView(
                         userMessage = "Unexpected error — please retry",
+                        // VC61-S-06: localized copy rides the key.
+                        messageKey = com.zcode.android.core.common.error.UserMessageKey.SOMETHING_WENT_WRONG,
                         diagnostic = it.message ?: it.javaClass.simpleName,
                         rePair = false,
                         retryable = true,
