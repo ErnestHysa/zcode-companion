@@ -193,6 +193,7 @@ fun ApprovalCard(
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
                     maxLines = 6,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(10.dp))

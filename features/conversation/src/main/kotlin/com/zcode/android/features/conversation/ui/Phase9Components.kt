@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zcode.android.domain.model.ModelProviderOption
 import com.zcode.android.domain.model.SessionConfigState
@@ -372,7 +373,14 @@ fun TurnDiffDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
-        title = { Text(stringResource(R.string.changes_title, turnLabel), style = MaterialTheme.typography.titleSmall, maxLines = 2) },
+        title = {
+            Text(
+                stringResource(R.string.changes_title, turnLabel),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
         text = {
             val loadError: Any? = result?.error
             when {
@@ -412,6 +420,7 @@ private fun TurnChangesBody(changes: TurnFileChanges) {
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f, fill = true),
                                     maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 com.zcode.android.core.ui.components.DiffCountBadge(added = item.additions, removed = item.deletions)
                             }
@@ -468,6 +477,7 @@ fun AttachmentStrip(
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.weight(1f, fill = true),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (att.state == "failed") {
                     TextButton(onClick = { onRetry(att.uploadId) }) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
