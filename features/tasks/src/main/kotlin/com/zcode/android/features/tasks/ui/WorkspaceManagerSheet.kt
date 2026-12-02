@@ -395,6 +395,7 @@ internal fun WorkspaceColorPickerGrid(
                             if (c == null) stringResource(R.string.workspace_color_default) else groupColorLabel(c),
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     leadingIcon = {

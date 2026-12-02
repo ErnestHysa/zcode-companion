@@ -503,7 +503,7 @@ private fun FreqChip(label: String, selected: Boolean, tag: String, modifier: Mo
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label, maxLines = 2, style = MaterialTheme.typography.labelMedium) },
+        label = { Text(label, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium) },
         modifier = modifier.then(Modifier.testTag(tag)),
     )
 }

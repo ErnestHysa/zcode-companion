@@ -626,7 +626,7 @@ fun TaskListScreen(
                             FilterChip(
                                 selected = selectedWorkspaceKey() == ws.key,
                                 onClick = { selectWorkspace(if (selectedWorkspaceKey() == ws.key) null else ws.key) },
-                                label = { Text(ws.label, maxLines = 1) },
+                                label = { Text(ws.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = wsColor?.let { c ->
                                     {
                                         androidx.compose.foundation.layout.Box(
@@ -1812,7 +1812,7 @@ private fun GroupEditorSheet(
                     androidx.compose.material3.FilterChip(
                         selected = color == c,
                         onClick = { color = c },
-                        label = { Text(groupColorLabel(c), style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                        label = { Text(groupColorLabel(c), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingIcon = {
                             androidx.compose.foundation.layout.Box(
                                 Modifier.size(10.dp).background(groupColor(c), androidx.compose.foundation.shape.CircleShape),
@@ -2145,6 +2145,7 @@ fun TaskRow(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
