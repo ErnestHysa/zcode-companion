@@ -464,15 +464,16 @@ fun GitScreen(
                     }
                 }
                 if (ui.commits.second) {
-                    item(key = "load-more") {
-                        AssistChip(
+                    item(key = "history-more") {
+                        com.zcode.android.core.ui.components.ZCodeChip(
                             onClick = {
                                 scope.launch {
                                     val page = port.commits(ui.commits.first.size, COMMIT_PAGE) ?: return@launch
                                     ui = ui.copy(commits = (ui.commits.first + page.commits) to page.hasMore)
                                 }
                             },
-                            label = { Text(stringResource(R.string.git_load_more)) },
+                            label = stringResource(R.string.git_load_more),
+                            testTag = "git_load_more",
                         )
                     }
                 }

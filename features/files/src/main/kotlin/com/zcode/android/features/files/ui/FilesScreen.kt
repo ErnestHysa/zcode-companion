@@ -182,14 +182,14 @@ fun FilesScreen(
             Text(stringResource(R.string.files_read_only), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             if (stack.isNotEmpty()) {
-                AssistChip(
+                com.zcode.android.core.ui.components.ZCodeChip(
                     onClick = {
                         scope.launch {
                             stack = stack.dropLast(1)
                             load(currentPath())
                         }
                     },
-                    label = { Text(stringResource(R.string.files_up)) },
+                    label = stringResource(R.string.files_up),
                 )
             }
         }
@@ -311,8 +311,11 @@ fun FilesScreen(
         } else {
             // Text viewer (paged, INV-13: slice-by-slice loads only).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("files_viewer")) {
-                AssistChip(onClick = { viewer = null; downloadState = null }, label = { Text(stringResource(com.zcode.android.core.ui.R.string.action_back)) })
-                AssistChip(
+                com.zcode.android.core.ui.components.ZCodeChip(
+                    onClick = { viewer = null; downloadState = null },
+                    label = stringResource(com.zcode.android.core.ui.R.string.action_back),
+                )
+                com.zcode.android.core.ui.components.ZCodeChip(
                     onClick = {
                         scope.launch {
                             downloadState = DownloadUi.Downloading
@@ -323,8 +326,8 @@ fun FilesScreen(
                             }
                         }
                     },
-                    modifier = Modifier.testTag("files_download_button"),
-                    label = { Text(stringResource(R.string.files_download)) },
+                    testTag = "files_download_button",
+                    label = stringResource(R.string.files_download),
                 )
             }
             downloadState?.let { state ->

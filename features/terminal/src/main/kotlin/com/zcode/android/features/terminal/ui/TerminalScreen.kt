@@ -139,13 +139,17 @@ fun TerminalScreen(
                 else -> Unit
             }
             Spacer(Modifier.weight(1f))
-            AssistChip(onClick = { paused = !paused }, label = { Text(stringResource(if (paused) R.string.terminal_resume else R.string.terminal_pause)) })
-            AssistChip(
+            com.zcode.android.core.ui.components.ZCodeChip(
+                onClick = { paused = !paused },
+                label = stringResource(if (paused) R.string.terminal_resume else R.string.terminal_pause),
+            )
+            com.zcode.android.core.ui.components.ZCodeChip(
                 onClick = {
                     searchMode = !searchMode
                     if (!searchMode) searchQuery = ""
                 },
-                label = { Text(stringResource(R.string.terminal_search)) },
+                label = stringResource(R.string.terminal_search),
+                selected = searchMode,
             )
         }
 
@@ -271,15 +275,18 @@ fun TerminalScreen(
                 // Detach affordance — ends the session (and the arm, ADR-022).
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    AssistChip(
+                    com.zcode.android.core.ui.components.ZCodeChip(
                         onClick = {
                             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("terminal", snapshot.plainText.joinToString("\n")))
                             copied = true
                         },
-                        label = { Text(stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_output)) },
-                        modifier = Modifier.testTag("terminal_copy_output"),
+                        label = stringResource(if (copied) R.string.terminal_copied else R.string.terminal_copy_output),
+                        testTag = "terminal_copy_output",
                     )
-                    AssistChip(onClick = { port.detach() }, label = { Text(stringResource(R.string.terminal_detach)) })
+                    com.zcode.android.core.ui.components.ZCodeChip(
+                        onClick = { port.detach() },
+                        label = stringResource(R.string.terminal_detach),
+                    )
                 }
             }
         }
