@@ -276,7 +276,9 @@ fun FilesScreen(
                                     scope.launch {
                                         val p = port.binaryPreview(entry.path, IMAGE_PREVIEW_CAP)
                                         imageBytes = p.bytes
-                                        if (p.error != null) downloadState = DownloadUi.Failed(p.error)
+                                        if (p.bytes == null || p.error != null) {
+                                            downloadState = DownloadUi.Failed(p.error ?: readFailedMsg)
+                                        }
                                     }
                                 } else {
                                     // F-P0-C: the shared read path (the error face's Retry
@@ -322,6 +324,7 @@ fun FilesScreen(
                 )
                 com.zcode.android.core.ui.components.ZCodeChip(
                     onClick = {
+                        if (downloadState is DownloadUi.Downloading) return@ZCodeChip
                         scope.launch {
                             downloadState = DownloadUi.Downloading
                             val result = port.download(viewer!!)
@@ -364,6 +367,10 @@ fun FilesScreen(
                                 .fillMaxSize()
                                 .padding(8.dp)
                                 .testTag("files_image_preview"),
+                        )
+                    } else if (downloadState is DownloadUi.Failed) {
+                        com.zcode.android.core.ui.components.ErrorState(
+                            title = localizedFilesError((downloadState as DownloadUi.Failed).message),
                         )
                     } else {
                         com.zcode.android.core.ui.components.LoadingSkeleton(rows = 4)
