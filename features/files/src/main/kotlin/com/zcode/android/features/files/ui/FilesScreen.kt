@@ -231,13 +231,22 @@ fun FilesScreen(
         }
 
         error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            com.zcode.android.core.ui.components.ErrorState(
+                title = it,
+                onRetry = { scope.launch { load(currentPath()) } },
+            )
         }
         if (loading) {
-            Text(stringResource(R.string.files_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            com.zcode.android.core.ui.components.LoadingSkeleton(rows = 4)
         }
 
         if (viewer == null) {
+            if (!loading && error == null && entries.isEmpty()) {
+                com.zcode.android.core.ui.components.EmptyState(
+                    title = stringResource(R.string.files_empty_dir),
+                    modifier = Modifier.testTag("files_empty_dir"),
+                )
+            } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(entries.size, key = { entries[it].path }) { index ->
                     val entry = entries[index]
@@ -298,6 +307,7 @@ fun FilesScreen(
                     }
                 }
             }
+            }
         } else {
             // Text viewer (paged, INV-13: slice-by-slice loads only).
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("files_viewer")) {
@@ -347,35 +357,19 @@ fun FilesScreen(
                                 .testTag("files_image_preview"),
                         )
                     } else {
-                        Text(
-                            stringResource(R.string.files_loading),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp),
-                        )
+                        com.zcode.android.core.ui.components.LoadingSkeleton(rows = 4)
                     }
                 }
             } else if (textError != null) {
                 // F-P0-C: the refused read's typed face + retry — never a silent blank panel.
-                Row(
-                    Modifier.fillMaxWidth().testTag("files_text_error"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        textError ?: "",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = { reloadViewerText() },
-                        modifier = Modifier.testTag("files_text_retry"),
-                    ) {
-                        Text(stringResource(com.zcode.android.core.ui.R.string.action_retry))
-                    }
-                }
+                com.zcode.android.core.ui.components.ErrorState(
+                    title = textError ?: "",
+                    onRetry = { reloadViewerText() },
+                    retryTestTag = "files_text_retry",
+                    modifier = Modifier.testTag("files_text_error"),
+                )
             } else if (textLoading && textState.isEmpty()) {
-                Text(stringResource(R.string.files_loading), style = MaterialTheme.typography.bodySmall)
+                com.zcode.android.core.ui.components.LoadingSkeleton(rows = 4)
             } else {
             Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.fillMaxSize()) {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()

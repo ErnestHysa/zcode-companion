@@ -232,50 +232,44 @@ fun GitScreen(
 
         ui.changesError?.let { errorText ->
             item(key = "changes-error") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        com.zcode.android.core.ui.components.friendlyFaultMessage(errorText),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("git_changes_error"),
-                    )
-                    ZCodeButton(
-                        onClick = {
-                            scope.launch { fetchChanges() }
-                        },
-                        modifier = Modifier.testTag("git_changes_retry"),
-                    ) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
-                }
+                com.zcode.android.core.ui.components.ErrorState(
+                    title = com.zcode.android.core.ui.components.friendlyFaultMessage(errorText),
+                    onRetry = { scope.launch { fetchChanges() } },
+                    retryTestTag = "git_changes_retry",
+                    modifier = Modifier.testTag("git_changes_error"),
+                )
             }
         }
 
         if (ui.unavailable) {
             item(key = "unavailable") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(R.string.git_unavailable),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    ZCodeButton(onClick = {
-                        scope.launch {
-                            val summary = port.summary()
-                            val unavailableNow = summary == null || !summary.isRepository
-                            ui = ui.copy(summary = summary, unavailable = unavailableNow)
-                            if (!unavailableNow) {
-                                fetchChanges()
-                                val history = runCatching { port.commits(0, COMMIT_PAGE) }
-                                val historyError = history.exceptionOrNull()
-                                ui = ui.copy(
-                                    commits = history.getOrNull()?.let { it.commits to it.hasMore }
-                                        ?: (emptyList<GitCommit>() to false),
-                                    historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
-                                )
-                                fetchComparison()
+                com.zcode.android.core.ui.components.EmptyState(
+                    title = stringResource(R.string.git_unavailable),
+                    action = {
+                        ZCodeButton(onClick = {
+                            scope.launch {
+                                val summary = port.summary()
+                                val unavailableNow = summary == null || !summary.isRepository
+                                ui = ui.copy(summary = summary, unavailable = unavailableNow)
+                                if (!unavailableNow) {
+                                    fetchChanges()
+                                    val history = runCatching { port.commits(0, COMMIT_PAGE) }
+                                    val historyError = history.exceptionOrNull()
+                                    ui = ui.copy(
+                                        commits = history.getOrNull()?.let { it.commits to it.hasMore }
+                                            ?: (emptyList<GitCommit>() to false),
+                                        historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
+                                    )
+                                    fetchComparison()
+                                }
                             }
-                        }
-                    }) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
-                }
+                        }) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
+                    },
+                )
+            }
+        } else if (ui.summary == null) {
+            item(key = "git-loading") {
+                com.zcode.android.core.ui.components.LoadingSkeleton(rows = 4)
             }
         } else {
             item(key = "summary") { ui.summary?.let { s ->
@@ -342,22 +336,12 @@ fun GitScreen(
                             }
                         }
                     }
-                    ui.comparisonError != null -> Surface(tonalElevation = ZCodeElevation.card) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(10.dp).testTag("git_comparison_error"),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.git_comparison_unavailable),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Text(
-                                com.zcode.android.core.ui.components.friendlyFaultMessage(ui.comparisonError),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    ui.comparisonError != null -> com.zcode.android.core.ui.components.ErrorState(
+                        title = stringResource(R.string.git_comparison_unavailable),
+                        message = com.zcode.android.core.ui.components.friendlyFaultMessage(ui.comparisonError),
+                        onRetry = { scope.launch { fetchComparison() } },
+                        modifier = Modifier.testTag("git_comparison_error"),
+                    )
                     else -> Unit
                 }
             }
@@ -427,20 +411,22 @@ fun GitScreen(
             // tabs rendering EMPTY was the recorded silent-no-op face.
             if (ui.commits.first.isEmpty() && ui.historyError != null) {
                 item(key = "history-error") {
-                    Column(
-                        Modifier.fillMaxWidth().padding(8.dp).testTag("git_history_error"),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.git_history_unavailable),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            com.zcode.android.core.ui.components.friendlyFaultMessage(ui.historyError),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    com.zcode.android.core.ui.components.ErrorState(
+                        title = stringResource(R.string.git_history_unavailable),
+                        message = com.zcode.android.core.ui.components.friendlyFaultMessage(ui.historyError),
+                        onRetry = {
+                            scope.launch {
+                                val history = runCatching { port.commits(0, COMMIT_PAGE) }
+                                val historyError = history.exceptionOrNull()
+                                ui = ui.copy(
+                                    commits = history.getOrNull()?.let { it.commits to it.hasMore }
+                                        ?: (emptyList<GitCommit>() to false),
+                                    historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("git_history_error"),
+                    )
                 }
             }
             // N-BK-1 (pass-0 Phase 4): a HEALTHY empty history renders its empty state —

@@ -33,4 +33,5 @@
     <string name="files_downloading">downloading…</string>
     <string name="files_download_done">Downloaded %1$,d bytes — share sheet opened</string>
     <string name="files_preview_cap">Preview capped at 256 KB — use Download for the full file.</string>
+    <string name="files_empty_dir">This folder is empty</string>
 </resources>

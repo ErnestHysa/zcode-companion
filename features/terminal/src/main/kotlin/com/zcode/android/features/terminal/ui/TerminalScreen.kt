@@ -317,19 +317,26 @@ private fun OptInGate(enabled: Boolean, onToggle: (Boolean) -> Unit, onContinue:
 
 @Composable
 private fun StateCard(text: String, retryLabel: String? = null, retry: (() -> Unit)? = null, extra: @Composable (() -> Unit)? = null) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        extra?.invoke()
-        retry?.let {
-            ZCodeButton(onClick = it, modifier = Modifier.testTag("terminal_retry")) {
-                Text(retryLabel ?: "")
+    com.zcode.android.core.ui.components.EmptyState(
+        title = text,
+        action = if (extra != null || retry != null) {
+            {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    extra?.invoke()
+                    retry?.let {
+                        ZCodeButton(onClick = it, modifier = Modifier.testTag("terminal_retry")) {
+                            Text(retryLabel ?: "")
+                        }
+                    }
+                }
             }
-        }
-    }
+        } else {
+            null
+        },
+    )
 }
 
 /** ANSI spans → AnnotatedString (palette indices < 16 resolve THEME-AWARE). */
