@@ -39,6 +39,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import com.zcode.android.core.ui.components.ZCodeModalBottomSheet
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -1740,16 +1741,37 @@ private fun GroupHeader(
     }
 }
 
+/**
+ * VC61-T16: feature-local light/dark token pairs for the three wire-semantic group
+ * swatches that have no Material theme role. Each pair meets >= 3:1 contrast against
+ * its theme surface.
+ */
+internal object GroupSwatchColors {
+    val orangeLight = Color(0xFFB55D00)
+    val orangeDark = Color(0xFFFFA94D)
+    val yellowLight = Color(0xFF8C6D00)
+    val yellowDark = Color(0xFFF5D547)
+    val greenLight = Color(0xFF237A35)
+    val greenDark = Color(0xFF63C975)
+
+    fun orange(isDark: Boolean): Color = if (isDark) orangeDark else orangeLight
+    fun yellow(isDark: Boolean): Color = if (isDark) yellowDark else yellowLight
+    fun green(isDark: Boolean): Color = if (isDark) greenDark else greenLight
+}
+
 /** The desktop's seven group colors as theme-stable swatches (hue-only is never the sole cue — the title labels it). */
 @Composable
-internal fun groupColor(color: com.zcode.android.domain.model.TaskGroupColor): Color = when (color) {
-    com.zcode.android.domain.model.TaskGroupColor.GRAY -> MaterialTheme.colorScheme.outline
-    com.zcode.android.domain.model.TaskGroupColor.RED -> MaterialTheme.colorScheme.error
-    com.zcode.android.domain.model.TaskGroupColor.ORANGE -> Color(0xFFE08A1E)
-    com.zcode.android.domain.model.TaskGroupColor.YELLOW -> Color(0xFFC9A400)
-    com.zcode.android.domain.model.TaskGroupColor.GREEN -> Color(0xFF3B8F4A)
-    com.zcode.android.domain.model.TaskGroupColor.BLUE -> MaterialTheme.colorScheme.primary
-    com.zcode.android.domain.model.TaskGroupColor.PURPLE -> MaterialTheme.colorScheme.tertiary
+internal fun groupColor(color: com.zcode.android.domain.model.TaskGroupColor): Color {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return when (color) {
+        com.zcode.android.domain.model.TaskGroupColor.GRAY -> MaterialTheme.colorScheme.outline
+        com.zcode.android.domain.model.TaskGroupColor.RED -> MaterialTheme.colorScheme.error
+        com.zcode.android.domain.model.TaskGroupColor.ORANGE -> GroupSwatchColors.orange(isDark)
+        com.zcode.android.domain.model.TaskGroupColor.YELLOW -> GroupSwatchColors.yellow(isDark)
+        com.zcode.android.domain.model.TaskGroupColor.GREEN -> GroupSwatchColors.green(isDark)
+        com.zcode.android.domain.model.TaskGroupColor.BLUE -> MaterialTheme.colorScheme.primary
+        com.zcode.android.domain.model.TaskGroupColor.PURPLE -> MaterialTheme.colorScheme.tertiary
+    }
 }
 
 @Composable
