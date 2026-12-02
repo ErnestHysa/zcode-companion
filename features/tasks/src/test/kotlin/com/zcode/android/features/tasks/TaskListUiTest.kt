@@ -382,7 +382,7 @@ class TaskCreateUiTest {
         rule.onNodeWithTag("create_task_text").performTextInput("fix the login bug")
         rule.onNodeWithTag("create_workspace_picker").performClick()
         rule.waitForIdle()
-        rule.onNodeWithTag("create_workspace_/ws/b").performClick()
+        rule.onNodeWithTag("create_workspace_${"/ws/b".hashCode()}").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("create_task_confirm").performClick()
         rule.waitForIdle()

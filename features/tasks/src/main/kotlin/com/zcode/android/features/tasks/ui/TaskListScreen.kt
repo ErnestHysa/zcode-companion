@@ -1297,7 +1297,7 @@ internal fun CreateTaskSheet(
                                 scratchSelected = false
                                 expanded = false
                             },
-                            modifier = Modifier.testTag("create_workspace_${ws.key.take(20)}"),
+                            modifier = Modifier.testTag("create_workspace_${ws.key.hashCode()}"),
                         )
                     }
                     if (workspaces.isNotEmpty()) {
