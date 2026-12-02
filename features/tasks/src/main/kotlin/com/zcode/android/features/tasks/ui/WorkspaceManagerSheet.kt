@@ -140,7 +140,7 @@ fun WorkspaceManagerSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = { editingKey = null }) {
-                        Text(stringResource(android.R.string.cancel))
+                        Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel))
                     }
                     ZCodeButton(
                         onClick = {
@@ -173,7 +173,7 @@ fun WorkspaceManagerSheet(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onDismiss) {
-                        Text(stringResource(android.R.string.ok))
+                        Text(stringResource(R.string.workspace_manager_done))
                     }
                 }
                 Text(
@@ -361,7 +361,7 @@ internal fun WorkspaceEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text(stringResource(android.R.string.cancel))
+                    Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel))
                 }
                 ZCodeButton(
                     onClick = { onSave(name.trim().takeIf { it.isNotEmpty() }, color) },

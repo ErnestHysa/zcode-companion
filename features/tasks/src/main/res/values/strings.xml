@@ -250,6 +250,7 @@
     <string name="workspace_manager_title">Workspaces</string>
     <string name="workspace_manager_hint">Tap to switch, reorder, rename, or pick a color for any workspace.</string>
     <string name="workspace_manager_rename_save">Save</string>
+    <string name="workspace_manager_done">Done</string>
     <string name="workspace_manager_up">Move up</string>
     <string name="workspace_manager_down">Move down</string>
     <string name="workspace_edit_title">Edit workspace</string>
