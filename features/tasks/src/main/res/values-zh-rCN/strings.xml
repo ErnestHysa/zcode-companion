@@ -252,4 +252,31 @@
     <string name="workspace_name_hint">工作区名称</string>
     <string name="workspace_color_default">默认</string>
     <string name="workspace_edit_sync_hint">已连接时名称会同步至桌面端，颜色保存在本机。</string>
+    <!-- VC61-T01/T02/T12: 类型化提示文案 -->
+    <string name="notice_task_create_failed">无法创建任务——请重试</string>
+    <string name="notice_workspace_create_failed">无法创建工作区「%1$s」——请重试</string>
+    <string name="notice_task_deleted">任务已删除</string>
+    <string name="notice_task_delete_failed">无法删除任务——请重试</string>
+    <string name="notice_task_deleted_permanently">任务已永久删除</string>
+    <string name="notice_task_renamed">任务已重命名</string>
+    <string name="notice_task_rename_failed">无法重命名任务——请重试</string>
+    <string name="notice_task_archived">任务已归档——可在「已归档」中查看或恢复</string>
+    <string name="notice_task_unarchived">任务已取消归档</string>
+    <string name="notice_task_update_failed">无法更新任务——请重试</string>
+    <string name="notice_task_pinned">任务已置顶</string>
+    <string name="notice_task_unpinned">已取消置顶</string>
+    <string name="notice_task_pin_failed">无法更新置顶状态——请重试</string>
+    <string name="notice_marked_unread">已标为未读</string>
+    <string name="notice_marked_read">已标为已读</string>
+    <string name="notice_task_resumed">任务已继续</string>
+    <string name="notice_task_resume_failed">无法继续任务——请重试</string>
+    <string name="notice_group_created">分组已创建</string>
+    <string name="notice_group_create_failed">无法创建分组——请重试</string>
+    <string name="notice_group_rename_failed">无法重命名分组——请重试</string>
+    <string name="notice_group_update_failed">无法更新分组——请重试</string>
+    <string name="notice_group_deleted">分组已删除——其中的任务已回到列表</string>
+    <string name="notice_group_delete_failed">无法删除分组——请重试</string>
+    <string name="notice_moved_to_group">已移至分组</string>
+    <string name="notice_removed_from_group">已移出分组</string>
+    <string name="notice_move_task_failed">无法移动任务——请重试</string>
 </resources>

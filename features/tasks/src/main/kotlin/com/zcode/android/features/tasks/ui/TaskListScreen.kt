@@ -415,22 +415,35 @@ fun TaskListScreen(
             notificationsBanner?.let { banner ->
                 androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { banner() }
             }
-            // N-BU-1 (pass 38/39): the one-shot notices live INSIDE the inset-padded
-            // body — the bare siblings drew at WINDOW level (y≈25, under the system
-            // clock); here the Scaffold's inner padding (top bar + status bar) owns
-            // the top inset for both notice classes (lifecycle/refusal + create).
-            state.actionNotice?.let { notice ->
-                Text(
-                    notice,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("tasks_action_notice"),
+            // N-BU-1 (pass 38/39) + VC61-T01/T02/T12: the one-shot notices live INSIDE the
+            // inset-padded body, both rendered through AttentionStrip with localized copy
+            // and explicit INFO/ERROR tone from TasksNotice.
+            val resolvedActionNotice: Pair<String, StatusTone>? = state.actionNoticeTyped?.let { n ->
+                resolveTasksNoticeText(n) to if (n.isError) StatusTone.ERROR else StatusTone.INFO
+            } ?: state.actionNotice?.let { it to StatusTone.INFO }
+            resolvedActionNotice?.let { (text, tone) ->
+                AttentionStrip(
+                    title = text,
+                    tone = tone,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("tasks_action_notice"),
                 )
             }
-            createNotice?.let { notice ->
+            val resolvedCreateNotice: Pair<String, StatusTone>? = state.createNoticeTyped?.let { n ->
+                resolveTasksNoticeText(n) to if (n.isError) StatusTone.ERROR else StatusTone.INFO
+            } ?: createNotice?.let { raw ->
+                val tone = if (raw == createdNotice || raw == com.zcode.android.features.tasks.TasksNotice.TaskCreated.fallbackText) {
+                    StatusTone.INFO
+                } else {
+                    StatusTone.ERROR
+                }
+                raw to tone
+            }
+            resolvedCreateNotice?.let { (text, tone) ->
                 AttentionStrip(
-                    title = notice,
-                    tone = if (notice == createdNotice) StatusTone.INFO else StatusTone.ERROR,
+                    title = text,
+                    tone = tone,
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .testTag("tasks_create_notice"),
@@ -758,14 +771,6 @@ fun TaskListScreen(
                     Text(stringResource(if (creatingTask) R.string.tasks_creating else R.string.tasks_new_task))
                 }
             }
-            }
-            // The create notice rides BOTH modes; its auto-consume now too (the old
-            // consume effect only ran while searching — a grouped-mode notice never timed out).
-            LaunchedEffect(createNotice) {
-                if (createNotice != null) {
-                    kotlinx.coroutines.delay(4000)
-                    onConsumeCreateNotice()
-                }
             }
         }
     }
@@ -1099,13 +1104,45 @@ fun TaskListScreen(
             },
         )
     }
-    LaunchedEffect(createNotice, state.actionNotice) {
-        if (createNotice != null || state.actionNotice != null) {
+    LaunchedEffect(createNotice, state.createNoticeTyped, state.actionNotice, state.actionNoticeTyped) {
+        if (createNotice != null || state.createNoticeTyped != null || state.actionNotice != null || state.actionNoticeTyped != null) {
             kotlinx.coroutines.delay(4000)
             onConsumeCreateNotice()
             onConsumeActionNotice()
         }
     }
+}
+
+@Composable
+private fun resolveTasksNoticeText(notice: com.zcode.android.features.tasks.TasksNotice): String = when (notice) {
+    com.zcode.android.features.tasks.TasksNotice.TaskCreated -> stringResource(R.string.tasks_created)
+    com.zcode.android.features.tasks.TasksNotice.TaskCreateFailed -> stringResource(R.string.notice_task_create_failed)
+    is com.zcode.android.features.tasks.TasksNotice.WorkspaceCreateFailed ->
+        stringResource(R.string.notice_workspace_create_failed, notice.name)
+    com.zcode.android.features.tasks.TasksNotice.TaskDeleted -> stringResource(R.string.notice_task_deleted)
+    com.zcode.android.features.tasks.TasksNotice.TaskDeleteFailed -> stringResource(R.string.notice_task_delete_failed)
+    com.zcode.android.features.tasks.TasksNotice.TaskDeletedPermanently -> stringResource(R.string.notice_task_deleted_permanently)
+    com.zcode.android.features.tasks.TasksNotice.TaskRenamed -> stringResource(R.string.notice_task_renamed)
+    com.zcode.android.features.tasks.TasksNotice.TaskRenameFailed -> stringResource(R.string.notice_task_rename_failed)
+    com.zcode.android.features.tasks.TasksNotice.TaskArchived -> stringResource(R.string.notice_task_archived)
+    com.zcode.android.features.tasks.TasksNotice.TaskUnarchived -> stringResource(R.string.notice_task_unarchived)
+    com.zcode.android.features.tasks.TasksNotice.TaskUpdateFailed -> stringResource(R.string.notice_task_update_failed)
+    com.zcode.android.features.tasks.TasksNotice.TaskPinned -> stringResource(R.string.notice_task_pinned)
+    com.zcode.android.features.tasks.TasksNotice.TaskUnpinned -> stringResource(R.string.notice_task_unpinned)
+    com.zcode.android.features.tasks.TasksNotice.TaskPinFailed -> stringResource(R.string.notice_task_pin_failed)
+    com.zcode.android.features.tasks.TasksNotice.MarkedUnread -> stringResource(R.string.notice_marked_unread)
+    com.zcode.android.features.tasks.TasksNotice.MarkedRead -> stringResource(R.string.notice_marked_read)
+    com.zcode.android.features.tasks.TasksNotice.TaskResumed -> stringResource(R.string.notice_task_resumed)
+    com.zcode.android.features.tasks.TasksNotice.TaskResumeFailed -> stringResource(R.string.notice_task_resume_failed)
+    com.zcode.android.features.tasks.TasksNotice.GroupCreated -> stringResource(R.string.notice_group_created)
+    com.zcode.android.features.tasks.TasksNotice.GroupCreateFailed -> stringResource(R.string.notice_group_create_failed)
+    com.zcode.android.features.tasks.TasksNotice.GroupRenameFailed -> stringResource(R.string.notice_group_rename_failed)
+    com.zcode.android.features.tasks.TasksNotice.GroupUpdateFailed -> stringResource(R.string.notice_group_update_failed)
+    com.zcode.android.features.tasks.TasksNotice.GroupDeleted -> stringResource(R.string.notice_group_deleted)
+    com.zcode.android.features.tasks.TasksNotice.GroupDeleteFailed -> stringResource(R.string.notice_group_delete_failed)
+    com.zcode.android.features.tasks.TasksNotice.MovedToGroup -> stringResource(R.string.notice_moved_to_group)
+    com.zcode.android.features.tasks.TasksNotice.RemovedFromGroup -> stringResource(R.string.notice_removed_from_group)
+    com.zcode.android.features.tasks.TasksNotice.MoveTaskFailed -> stringResource(R.string.notice_move_task_failed)
 }
 
 /**

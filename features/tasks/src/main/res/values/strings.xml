@@ -281,4 +281,31 @@
     <string name="tasks_sort_updated">Sort by updated</string>
     <string name="tasks_collapse_all">Collapse all workspaces</string>
     <string name="tasks_expand_all">Expand all workspaces</string>
+    <!-- VC61-T01/T02/T12: typed notice copy -->
+    <string name="notice_task_create_failed">Couldn\'t create the task — try again</string>
+    <string name="notice_workspace_create_failed">Couldn\'t create workspace \"%1$s\" — try again</string>
+    <string name="notice_task_deleted">Task deleted</string>
+    <string name="notice_task_delete_failed">Couldn\'t delete the task — try again</string>
+    <string name="notice_task_deleted_permanently">Task deleted permanently</string>
+    <string name="notice_task_renamed">Task renamed</string>
+    <string name="notice_task_rename_failed">Couldn\'t rename the task — try again</string>
+    <string name="notice_task_archived">Task archived — view or restore it from Archived</string>
+    <string name="notice_task_unarchived">Task unarchived</string>
+    <string name="notice_task_update_failed">Couldn\'t update the task — try again</string>
+    <string name="notice_task_pinned">Task pinned</string>
+    <string name="notice_task_unpinned">Task unpinned</string>
+    <string name="notice_task_pin_failed">Couldn\'t update the pin — try again</string>
+    <string name="notice_marked_unread">Marked unread</string>
+    <string name="notice_marked_read">Marked read</string>
+    <string name="notice_task_resumed">Task resumed</string>
+    <string name="notice_task_resume_failed">Couldn\'t resume the task — try again</string>
+    <string name="notice_group_created">Group created</string>
+    <string name="notice_group_create_failed">Couldn\'t create the group — try again</string>
+    <string name="notice_group_rename_failed">Couldn\'t rename the group — try again</string>
+    <string name="notice_group_update_failed">Couldn\'t update the group — try again</string>
+    <string name="notice_group_deleted">Group deleted — its tasks are back in the list</string>
+    <string name="notice_group_delete_failed">Couldn\'t delete the group — try again</string>
+    <string name="notice_moved_to_group">Moved to group</string>
+    <string name="notice_removed_from_group">Removed from group</string>
+    <string name="notice_move_task_failed">Couldn\'t move the task — try again</string>
 </resources>

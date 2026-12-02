@@ -16,6 +16,42 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
+ * VC61-T01/T02/T12: typed notice emitted by [TasksViewModel] so the UI layer maps
+ * each outcome to localized string resources and an explicit [isError] tone rather
+ * than comparing hardcoded English strings.
+ */
+sealed class TasksNotice(val isError: Boolean, val fallbackText: String) {
+    data object TaskCreated : TasksNotice(false, "Task created")
+    data object TaskCreateFailed : TasksNotice(true, "Couldn't create the task — try again")
+    data class WorkspaceCreateFailed(val name: String) :
+        TasksNotice(true, "Couldn't create workspace \"$name\" — try again")
+    data object TaskDeleted : TasksNotice(false, "Task deleted")
+    data object TaskDeleteFailed : TasksNotice(true, "Couldn't delete the task — try again")
+    data object TaskDeletedPermanently : TasksNotice(false, "Task deleted permanently")
+    data object TaskRenamed : TasksNotice(false, "Task renamed")
+    data object TaskRenameFailed : TasksNotice(true, "Couldn't rename the task — try again")
+    data object TaskArchived : TasksNotice(false, "Task archived — view or restore it from Archived")
+    data object TaskUnarchived : TasksNotice(false, "Task unarchived")
+    data object TaskUpdateFailed : TasksNotice(true, "Couldn't update the task — try again")
+    data object TaskPinned : TasksNotice(false, "Task pinned")
+    data object TaskUnpinned : TasksNotice(false, "Task unpinned")
+    data object TaskPinFailed : TasksNotice(true, "Couldn't update the pin — try again")
+    data object MarkedUnread : TasksNotice(false, "Marked unread")
+    data object MarkedRead : TasksNotice(false, "Marked read")
+    data object TaskResumed : TasksNotice(false, "Task resumed")
+    data object TaskResumeFailed : TasksNotice(true, "Couldn't resume the task — try again")
+    data object GroupCreated : TasksNotice(false, "Group created")
+    data object GroupCreateFailed : TasksNotice(true, "Couldn't create the group — try again")
+    data object GroupRenameFailed : TasksNotice(true, "Couldn't rename the group — try again")
+    data object GroupUpdateFailed : TasksNotice(true, "Couldn't update the group — try again")
+    data object GroupDeleted : TasksNotice(false, "Group deleted — its tasks are back in the list")
+    data object GroupDeleteFailed : TasksNotice(true, "Couldn't delete the group — try again")
+    data object MovedToGroup : TasksNotice(false, "Moved to group")
+    data object RemovedFromGroup : TasksNotice(false, "Removed from group")
+    data object MoveTaskFailed : TasksNotice(true, "Couldn't move the task — try again")
+}
+
+/**
  * Task-list screen state (§18.3: loading skeletons / empty / ready / offline-stale;
  * INV-11: every state below is rendered by TaskListScreen — the state matrix test
  * pins each one).
@@ -38,6 +74,8 @@ data class TasksUiState(
     /** Non-null while a create is in flight; result surfaces once via [createNotice]. */
     val creatingTask: Boolean = false,
     val createNotice: String? = null,
+    /** VC61-T01/T02: typed create notice for localized rendering and explicit tone. */
+    val createNoticeTyped: TasksNotice? = null,
     // ---- Phase 4D (L6.3+J4 / H1.1) ----
     /** H1.1: live task-search results (empty = no query / no matches). */
     val searchResults: List<com.zcode.android.features.tasks.port.TaskSearchHit> = emptyList(),
@@ -48,6 +86,8 @@ data class TasksUiState(
     val searchQuery: String = "",
     /** One-shot lifecycle-action notice (delete/archive/rename outcome). */
     val actionNotice: String? = null,
+    /** VC61-T01/T12: typed lifecycle-action notice for localized rendering and explicit tone. */
+    val actionNoticeTyped: TasksNotice? = null,
     // ---- Phase 5A (A3.8–A3.10) ----
     /** Pinned tasks across workspaces (wire `pinned`), rendered as the top "Pinned" section. */
     val pinned: List<Task> = emptyList(),
@@ -154,7 +194,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
     private val searchPage = kotlinx.coroutines.flow.MutableStateFlow(SearchPage())
     private val searchLimit = kotlinx.coroutines.flow.MutableStateFlow(TasksUiState.SEARCH_LIMIT)
     private val searchQuery = kotlinx.coroutines.flow.MutableStateFlow("")
-    private val actionNotice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val actionNotice = kotlinx.coroutines.flow.MutableStateFlow<TasksNotice?>(null)
     // ---- Phase 5A: groups + archived viewer ----
     private val groupedView = MutableStateFlow<List<com.zcode.android.domain.model.GroupedTaskNode>>(emptyList())
     private val archived = MutableStateFlow<List<com.zcode.android.domain.model.TaskMeta>?>(null)
@@ -192,7 +232,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         Triple(tasks, phase, error)
     }
     private val creating = MutableStateFlow(false)
-    private val createNotice = MutableStateFlow<String?>(null)
+    private val createNotice = MutableStateFlow<TasksNotice?>(null)
 
     private val secondary = combine(
         refreshing, port.lastRefreshAtMs, port.endpointName, port.suggestRepair,
@@ -221,10 +261,10 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         Septet(
             arr[0] as List<com.zcode.android.domain.model.WorkspaceOption>,
             arr[1] as Boolean,
-            arr[2] as String?,
+            arr[2] as TasksNotice?,
             arr[3] as SearchPage,
             arr[4] as String,
-            arr[5] as String?,
+            arr[5] as TasksNotice?,
             @kotlin.Suppress("UNCHECKED_CAST") (arr[6] as Map<String, com.zcode.android.domain.model.SessionIndexEntry>),
         )
     }
@@ -232,10 +272,10 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
     private data class Septet(
         val workspaces: List<com.zcode.android.domain.model.WorkspaceOption>,
         val creating: Boolean,
-        val notice: String?,
+        val notice: TasksNotice?,
         val searchPage: SearchPage,
         val searchQuery: String,
-        val actionNotice: String?,
+        val actionNotice: TasksNotice?,
         val sessionsIndex: Map<String, com.zcode.android.domain.model.SessionIndexEntry>,
     )
 
@@ -247,7 +287,8 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             searchTotal = q.searchPage.total,
             searchHasMore = q.searchPage.hasMore,
             searchQuery = q.searchQuery,
-            actionNotice = q.actionNotice,
+            actionNotice = q.actionNotice?.fallbackText,
+            actionNoticeTyped = q.actionNotice,
             pinned = pinned,
             taskGroups = nodes.filterIsInstance<com.zcode.android.domain.model.GroupedTaskNode.Group>().map { it.group },
             groupMembership = nodes.filterIsInstance<com.zcode.android.domain.model.GroupedTaskNode.Group>()
@@ -272,7 +313,8 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             workspaces = q.workspaces,
             sessionsIndex = q.sessionsIndex,
             creatingTask = q.creating,
-            createNotice = q.notice,
+            createNotice = q.notice?.fallbackText,
+            createNoticeTyped = q.notice,
             refreshing = extra.refreshing,
             lastRefreshAtMs = extra.lastRefresh,
             endpointName = extra.endpointName,
@@ -324,7 +366,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         creating.value = true
         try {
             val sessionId = port.createTaskReturningId(workspaceKey, firstText, provider, model, thought)
-            createNotice.value = if (sessionId != null) "Task created" else "Couldn't create the task — try again"
+            createNotice.value = if (sessionId != null) TasksNotice.TaskCreated else TasksNotice.TaskCreateFailed
             return sessionId
         } finally {
             creating.value = false
@@ -348,11 +390,11 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         try {
             val path = port.createScratchWorkspace(name.trim())
             if (path.isNullOrBlank()) {
-                createNotice.value = "Couldn't create workspace \"${name.trim()}\" — try again"
+                createNotice.value = TasksNotice.WorkspaceCreateFailed(name.trim())
                 return null
             }
             val sessionId = port.createTaskReturningId(path, firstText, provider, model, thought)
-            createNotice.value = if (sessionId != null) "Task created" else "Couldn't create the task — try again"
+            createNotice.value = if (sessionId != null) TasksNotice.TaskCreated else TasksNotice.TaskCreateFailed
             return sessionId
         } finally {
             creating.value = false
@@ -371,9 +413,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.deleteTask(taskId)
             actionNotice.value = if (ok) {
                 refresh()
-                "Task deleted"
+                TasksNotice.TaskDeleted
             } else {
-                "Couldn't delete the task — try again"
+                TasksNotice.TaskDeleteFailed
             }
         }
     }
@@ -384,9 +426,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.renameTask(taskId, title)
             actionNotice.value = if (ok) {
                 refresh()
-                "Task renamed"
+                TasksNotice.TaskRenamed
             } else {
-                "Couldn't rename the task — try again"
+                TasksNotice.TaskRenameFailed
             }
         }
     }
@@ -396,9 +438,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.setTaskArchived(taskId, archived)
             actionNotice.value = if (ok) {
                 refresh()
-                if (archived) "Task archived — view or restore it from Archived" else "Task unarchived"
+                if (archived) TasksNotice.TaskArchived else TasksNotice.TaskUnarchived
             } else {
-                "Couldn't update the task — try again"
+                TasksNotice.TaskUpdateFailed
             }
         }
     }
@@ -415,9 +457,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.setTaskPinned(taskId, pinned)
             actionNotice.value = if (ok) {
                 refresh()
-                if (pinned) "Task pinned" else "Task unpinned"
+                if (pinned) TasksNotice.TaskPinned else TasksNotice.TaskUnpinned
             } else {
-                "Couldn't update the pin — try again"
+                TasksNotice.TaskPinFailed
             }
         }
     }
@@ -428,9 +470,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.setTaskUnread(task.taskId, unread, if (unread) null else task.unreadAt)
             actionNotice.value = if (ok) {
                 refresh()
-                if (unread) "Marked unread" else "Marked read"
+                if (unread) TasksNotice.MarkedUnread else TasksNotice.MarkedRead
             } else {
-                "Couldn't update the task — try again"
+                TasksNotice.TaskUpdateFailed
             }
         }
     }
@@ -441,9 +483,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.resumeTask(taskId)
             actionNotice.value = if (ok) {
                 refresh()
-                "Task resumed"
+                TasksNotice.TaskResumed
             } else {
-                "Couldn't resume the task — try again"
+                TasksNotice.TaskResumeFailed
             }
         }
     }
@@ -464,7 +506,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
     fun deleteArchivedTask(taskId: String) {
         scope.launch {
             val ok = port.deleteArchivedTask(taskId)
-            actionNotice.value = if (ok) "Task deleted permanently" else "Couldn't delete the task — try again"
+            actionNotice.value = if (ok) TasksNotice.TaskDeletedPermanently else TasksNotice.TaskDeleteFailed
             if (ok) archived.value = archived.value?.filterNot { it.taskId == taskId }
         }
     }
@@ -476,9 +518,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             actionNotice.value = if (ok) {
                 archived.value = archived.value?.filterNot { it.taskId == taskId }
                 refresh()
-                "Task unarchived"
+                TasksNotice.TaskUnarchived
             } else {
-                "Couldn't update the task — try again"
+                TasksNotice.TaskUpdateFailed
             }
         }
     }
@@ -493,9 +535,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val created = port.createTaskGroup(title.ifBlank { "New Group" }, color)
             actionNotice.value = if (created != null) {
                 loadGroups()
-                "Group created"
+                TasksNotice.GroupCreated
             } else {
-                "Couldn't create the group — try again"
+                TasksNotice.GroupCreateFailed
             }
         }
     }
@@ -514,27 +556,27 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
         scope.launch {
             val created = port.createTaskGroup(title.ifBlank { "New Group" }, color)
             if (created == null) {
-                actionNotice.value = "Couldn't create the group — try again"
+                actionNotice.value = TasksNotice.GroupCreateFailed
                 return@launch
             }
             val moved = port.moveTaskToGroup(taskId, created.id)
             actionNotice.value = if (moved) {
                 loadGroups()
-                "Moved to group"
+                TasksNotice.MovedToGroup
             } else {
                 loadGroups()
-                "Couldn't move the task — try again"
+                TasksNotice.MoveTaskFailed
             }
         }
     }
 
     fun renameGroup(groupId: String, title: String) {
         if (title.isBlank()) return
-        scope.launch { if (port.renameTaskGroup(groupId, title)) loadGroups() else actionNotice.value = "Couldn't rename the group — try again" }
+        scope.launch { if (port.renameTaskGroup(groupId, title)) loadGroups() else actionNotice.value = TasksNotice.GroupRenameFailed }
     }
 
     fun recolorGroup(groupId: String, color: com.zcode.android.domain.model.TaskGroupColor) {
-        scope.launch { if (port.updateTaskGroupColor(groupId, color)) loadGroups() else actionNotice.value = "Couldn't update the group — try again" }
+        scope.launch { if (port.updateTaskGroupColor(groupId, color)) loadGroups() else actionNotice.value = TasksNotice.GroupUpdateFailed }
     }
 
     fun deleteGroup(groupId: String) {
@@ -542,9 +584,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.deleteTaskGroup(groupId)
             actionNotice.value = if (ok) {
                 loadGroups()
-                "Group deleted — its tasks are back in the list"
+                TasksNotice.GroupDeleted
             } else {
-                "Couldn't delete the group — try again"
+                TasksNotice.GroupDeleteFailed
             }
         }
     }
@@ -557,9 +599,9 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
             val ok = port.moveTaskToGroup(taskId, groupId)
             actionNotice.value = if (ok) {
                 loadGroups()
-                if (groupId == null) "Removed from group" else "Moved to group"
+                if (groupId == null) TasksNotice.RemovedFromGroup else TasksNotice.MovedToGroup
             } else {
-                "Couldn't move the task — try again"
+                TasksNotice.MoveTaskFailed
             }
         }
     }
