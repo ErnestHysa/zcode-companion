@@ -37,6 +37,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import com.zcode.android.core.ui.components.ZCodeMotion
+import com.zcode.android.core.ui.components.rememberMotionSpec
 import com.zcode.android.core.ui.theme.LocalZCodeColors
 import com.zcode.android.domain.model.GoalState
 import com.zcode.android.domain.model.PlanState
@@ -69,7 +72,12 @@ fun GoalPanel(
     onResumeGoal: (() -> Unit)? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(!collapsedByDefault) }
-    val chevronRotation by animateFloatAsState(if (expanded) 0f else -90f, label = "goal_chevron")
+    val motion = rememberMotionSpec()
+    val chevronRotation by animateFloatAsState(
+        if (expanded) 0f else -90f,
+        animationSpec = tween(motion.ms(ZCodeMotion.CollapseMs), easing = ZCodeMotion.Collapse),
+        label = "goal_chevron",
+    )
     Column(
         modifier
             .fillMaxWidth()
@@ -193,7 +201,12 @@ fun GoalPanel(
 @Composable
 fun PlanPanel(plan: PlanState, modifier: Modifier = Modifier, collapsedByDefault: Boolean = false) {
     var expanded by rememberSaveable { mutableStateOf(!collapsedByDefault) }
-    val chevronRotation by animateFloatAsState(if (expanded) 0f else -90f, label = "plan_chevron")
+    val motion = rememberMotionSpec()
+    val chevronRotation by animateFloatAsState(
+        if (expanded) 0f else -90f,
+        animationSpec = tween(motion.ms(ZCodeMotion.CollapseMs), easing = ZCodeMotion.Collapse),
+        label = "plan_chevron",
+    )
     val doneCount = plan.items.count { it.status == "completed" }
     Column(
         modifier
@@ -289,7 +302,12 @@ fun PlansViewer(
 ) {
     if (plans.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(!collapsedByDefault) }
-    val chevronRotation by animateFloatAsState(if (expanded) 0f else -90f, label = "plans_chevron")
+    val motion = rememberMotionSpec()
+    val chevronRotation by animateFloatAsState(
+        if (expanded) 0f else -90f,
+        animationSpec = tween(motion.ms(ZCodeMotion.CollapseMs), easing = ZCodeMotion.Collapse),
+        label = "plans_chevron",
+    )
     val totalDone = plans.sumOf { it.completedCount }
     val totalSteps = plans.sumOf { it.steps.size }
     Column(

@@ -65,4 +65,26 @@ class MotionCensusTest {
         }.toList()
         assertTrue("DESIGN.md: never springy in the workspace:\n" + offenders.joinToString("\n"), offenders.isEmpty())
     }
+
+    @Test
+    fun `VC61 D-03 - every animate*AsState call declares an explicit animationSpec`() {
+        // The implicit default is a spring — an unflagged springy ease that also bypasses
+        // the rememberMotionSpec reduced-motion kill-switch (the GoalPlanPanels chevrons
+        // shipped this way). The gate reads a window after each call opening for the
+        // explicit spec.
+        val call = Regex("""\banimate[A-Za-z]*AsState\(""")
+        val offenders = mainSources().flatMap { f ->
+            val text = f.readText()
+            call.findAll(text).mapNotNull { m ->
+                val window = text.substring(m.range.first, minOf(text.length, m.range.first + 400))
+                if ("animationSpec" in window) null
+                else "${f.relativeTo(root)}: ${m.value} without animationSpec"
+            }
+        }.toList()
+        assertTrue(
+            "motion vocabulary: every animate*AsState must route an explicit spec through ZCodeMotion:\n" +
+                offenders.joinToString("\n"),
+            offenders.isEmpty(),
+        )
+    }
 }
