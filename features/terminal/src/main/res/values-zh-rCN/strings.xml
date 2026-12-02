@@ -30,4 +30,7 @@
     <string name="terminal_arm_input">武装输入</string>
     <string name="terminal_composer_label">命令（回车发送）</string>
     <string name="terminal_ctrl_c">Ctrl-C</string>
+    <plurals name="terminal_search_matches">
+        <item quantity="other">%1$d 处匹配</item>
+    </plurals>
 </resources>

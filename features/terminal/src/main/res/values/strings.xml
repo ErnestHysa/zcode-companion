@@ -30,4 +30,8 @@
     <string name="terminal_arm_input">Arm input</string>
     <string name="terminal_composer_label">Command (Enter sends)</string>
     <string name="terminal_ctrl_c">Ctrl-C</string>
+    <plurals name="terminal_search_matches">
+        <item quantity="one">%1$d matching line</item>
+        <item quantity="other">%1$d matching lines</item>
+    </plurals>
 </resources>

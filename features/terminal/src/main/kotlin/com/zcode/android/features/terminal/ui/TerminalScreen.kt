@@ -197,7 +197,10 @@ fun TerminalScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (searchQuery.isNotBlank()) {
-                        Text("${matches.size} matching line(s)", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            androidx.compose.ui.res.pluralStringResource(R.plurals.terminal_search_matches, matches.size, matches.size),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
                 Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.weight(1f).fillMaxWidth()) {
