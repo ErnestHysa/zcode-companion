@@ -63,6 +63,7 @@ import com.zcode.android.core.ui.components.ZCodeButton
 import com.zcode.android.core.ui.components.minRowTouchTarget
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * §9.4 git panel — READ-ONLY (INV-9). GAP-16 overhaul to the desktop git-panel
@@ -278,7 +279,7 @@ fun GitScreen(
             }
         } else {
             item(key = "summary") { ui.summary?.let { s ->
-                Surface(tonalElevation = 1.dp) {
+                Surface(tonalElevation = ZCodeElevation.card) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val dirtyMarker = stringResource(R.string.git_dirty_marker)
                         Text(
@@ -305,7 +306,7 @@ fun GitScreen(
             item(key = "git-branch-comparison") {
                 val comparison = ui.comparison
                 when {
-                    comparison != null -> Surface(tonalElevation = 1.dp) {
+                    comparison != null -> Surface(tonalElevation = ZCodeElevation.card) {
                         Column(
                             Modifier.fillMaxWidth().padding(10.dp).testTag("git_branch_comparison"),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -341,7 +342,7 @@ fun GitScreen(
                             }
                         }
                     }
-                    ui.comparisonError != null -> Surface(tonalElevation = 1.dp) {
+                    ui.comparisonError != null -> Surface(tonalElevation = ZCodeElevation.card) {
                         Column(
                             Modifier.fillMaxWidth().padding(10.dp).testTag("git_comparison_error"),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -641,7 +642,7 @@ private fun ChangeCard(
     onDiscard: ((path: String, staged: Boolean) -> Unit)? = null,
 ) {
     if (entries.isEmpty()) return
-    Surface(tonalElevation = 1.dp) {
+    Surface(tonalElevation = ZCodeElevation.card) {
         Column(Modifier.fillMaxWidth().padding(6.dp)) {
             Text(
                 "$title (${entries.size})",

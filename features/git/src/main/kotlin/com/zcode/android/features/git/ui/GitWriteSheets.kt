@@ -37,6 +37,7 @@ import com.zcode.android.domain.model.GitBranchIssue
 import com.zcode.android.domain.model.GitBranchList
 import com.zcode.android.domain.model.GitIdentity
 import com.zcode.android.features.git.R
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * ADR-021 (gaps-and-polish Phase 5D) Tier B/C sheets. Every destructive path is GATED:
@@ -293,7 +294,7 @@ fun BranchIssueCard(issue: GitBranchIssue, onDismiss: () -> Unit, modifier: Modi
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     Surface(
-        tonalElevation = 1.dp,
+        tonalElevation = ZCodeElevation.card,
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = modifier.fillMaxWidth().testTag("git_branch_issue_card"),
     ) {

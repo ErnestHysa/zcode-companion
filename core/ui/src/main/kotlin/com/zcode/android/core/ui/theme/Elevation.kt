@@ -16,4 +16,8 @@ object ZCodeElevation {
 
     /** Small floating overlays (menus, popups) — one step below the sheet. */
     val overlay: Dp = 3.dp
+
+    /** VC61 (D-06): the de-facto card treatment (`Surface(tonalElevation = 1.dp)` ×13)
+     *  as a named token — the one untokenized third step. */
+    val card: Dp = 1.dp
 }

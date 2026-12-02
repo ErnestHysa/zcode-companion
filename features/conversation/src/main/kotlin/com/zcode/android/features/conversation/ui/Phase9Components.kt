@@ -44,6 +44,7 @@ import com.zcode.android.domain.model.TurnFileChanges
 import com.zcode.android.features.conversation.port.ConversationPort
 import com.zcode.android.core.ui.components.ZCodeChip
 import com.zcode.android.core.ui.components.friendlyFaultMessage
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * Phase 9 conversation affordances (§43.2-9): model/mode switch chips (9.5),
@@ -402,7 +403,7 @@ private fun TurnChangesBody(changes: TurnFileChanges) {
         androidx.compose.foundation.lazy.LazyColumn {
             for (item in changes.items) {
                 item(key = item.path) {
-                    Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.padding(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(

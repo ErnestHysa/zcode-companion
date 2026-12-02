@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +41,7 @@ import com.zcode.android.core.common.diff.DiffLine
 import com.zcode.android.core.common.diff.DiffLineType
 import androidx.compose.ui.res.stringResource
 import com.zcode.android.core.ui.R
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * §22 Diff renderer (ADR-010: custom Compose, no heavyweight dependency) — a
@@ -61,7 +64,7 @@ object DiffRendererDefaults {
 fun DiffViewerContent(
     files: List<DiffFile>,
     modifier: Modifier = Modifier,
-    emptyText: String = "No file changes recorded for this turn.",
+    emptyText: String = stringResource(R.string.diff_empty),
 ) {
     if (files.isEmpty()) {
         Text(
@@ -81,26 +84,29 @@ fun DiffViewerContent(
 @Composable
 fun DiffFileCard(
     file: DiffFile,
-    largeFileText: String = "large diff — %d changed lines — open the per-file view on the desktop",
-    binaryText: String = "binary file changed",
+    largeFileText: String = stringResource(R.string.diff_large_file, file.changedLines),
+    binaryText: String = stringResource(R.string.diff_binary),
 ) {
     var expanded by rememberSaveable(file.path, file.oldPath) { mutableStateOf(false) }
     val isLarge = file.changedLines > DiffRendererDefaults.LARGE_FILE_LINES
     Surface(
         shape = MaterialTheme.shapes.large,
-        tonalElevation = 1.dp,
+        tonalElevation = ZCodeElevation.card,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.animateCollapse()) {
             // Header — the toggle target (≥48dp combined affordance, §30); the
             // a11y description carries the counts so color is never the only signal.
+            // VC61 (G-13): localized a11y fragments resolved in composition (semantics
+            // lambdas are not composable contexts).
+            val a11yLabel = diffA11yLabel(file)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable(enabled = !file.binary && !isLarge) { expanded = !expanded }
                     .padding(horizontal = 10.dp, vertical = 10.dp)
-                    .semantics { contentDescription = diffA11yLabel(file) },
+                    .semantics { contentDescription = a11yLabel },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -134,7 +140,7 @@ fun DiffFileCard(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 )
                 isLarge -> Text(
-                    largeFileText.format(file.changedLines),
+                    largeFileText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -151,21 +157,25 @@ fun DiffFileCard(
     }
 }
 
+/** VC61 (G-13): the TalkBack description built from localized fragments. */
+@Composable
 internal fun diffA11yLabel(file: DiffFile): String = buildString {
-    append("diff for ").append(file.path)
-    append(", plus ").append(file.addedLines).append(", minus ").append(file.removedLines)
+    append(stringResource(R.string.diff_a11y_for, file.path))
+    append(stringResource(R.string.diff_a11y_counts, file.addedLines, file.removedLines))
     when {
-        file.binary -> append(", binary file")
-        file.isNew -> append(", new file")
-        file.isDeleted -> append(", deleted file")
-        file.isRenamed && file.oldPath != null -> append(", renamed from ").append(file.oldPath)
+        file.binary -> append(stringResource(R.string.diff_a11y_binary))
+        file.isNew -> append(stringResource(R.string.diff_a11y_new))
+        file.isDeleted -> append(stringResource(R.string.diff_a11y_deleted))
+        file.isRenamed && file.oldPath != null ->
+            append(stringResource(R.string.diff_a11y_renamed, file.oldPath ?: ""))
     }
 }
 
+@Composable
 internal fun diffHeaderLabel(file: DiffFile): String = when {
     file.isRenamed && file.oldPath != null -> "${file.oldPath} → ${file.path}"
     file.path.isNotBlank() -> file.path
-    else -> "(unnamed file)"
+    else -> stringResource(R.string.diff_unnamed_file)
 }
 
 @Composable
@@ -252,23 +262,27 @@ fun DiffLineRow(line: DiffLine, counterpart: String? = null, modifier: Modifier 
         DiffLineType.CONTEXT -> " "
     }
     Row(modifier = modifier.fillMaxWidth().background(bg)) {
-        // Fixed gutter: old/new line numbers (§22).
-        Text(
-            text = line.oldNo?.toString() ?: "",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(36.dp).padding(start = 4.dp),
-            maxLines = 1,
-        )
-        Text(
-            text = line.newNo?.toString() ?: "",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(36.dp),
-            maxLines = 1,
-        )
+        // Gutter: old/new line numbers (§22). VC61 (G-20): labelSmall + intrinsic
+        // min-width so 4-digit numbers survive fontScale 2.0 instead of clipping in
+        // the fixed 36dp box.
+        Row(modifier = Modifier.width(IntrinsicSize.Min)) {
+            Text(
+                text = line.oldNo?.toString() ?: "",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.widthIn(min = 36.dp).padding(start = 4.dp),
+                maxLines = 1,
+            )
+            Text(
+                text = line.newNo?.toString() ?: "",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.widthIn(min = 36.dp),
+                maxLines = 1,
+            )
+        }
         // Code: monospace, marker + content with intra-line emphasis, horizontal
         // scroll (no soft-wrap for code, §22).
         Text(

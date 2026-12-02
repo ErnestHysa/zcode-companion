@@ -23,6 +23,7 @@ import com.zcode.android.core.ui.components.friendlyFaultMessage
 import com.zcode.android.core.ui.components.minRowTouchTarget
 import com.zcode.android.features.conversation.port.ConversationPort
 import androidx.compose.ui.semantics.Role
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * GAP-12 + Phase 4C (C2): the composer "/" catalog menu at the DESKTOP's shape
@@ -62,7 +63,7 @@ fun SlashCommandMenu(
     ) return
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp,
+        tonalElevation = ZCodeElevation.overlay,
         modifier = modifier
             .fillMaxWidth()
             .testTag("slash_menu"),

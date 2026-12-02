@@ -83,6 +83,7 @@ import com.zcode.android.core.ui.components.rememberZCodeHaptics
 import com.zcode.android.core.ui.components.friendlyFaultMessage
 import com.zcode.android.core.ui.components.ZCodeModalBottomSheet
 import com.zcode.android.core.ui.components.minRowTouchTarget
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * Phase 7 write-surface components (§18.3, ui-ux future-phase-ui.md "Phase 7"):
@@ -1143,7 +1144,7 @@ fun ComposerBar(
             if (mention != null && mentionCategory != "files" && categoryHits.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    tonalElevation = 2.dp,
+                    tonalElevation = ZCodeElevation.overlay,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("mention_menu"),
                 ) {
                     Column {
@@ -1189,7 +1190,7 @@ fun ComposerBar(
             if (mention != null && mentionCategory == "files" && mentionHits.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    tonalElevation = 2.dp,
+                    tonalElevation = ZCodeElevation.overlay,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag("mention_menu"),
                 ) {
                     Column {

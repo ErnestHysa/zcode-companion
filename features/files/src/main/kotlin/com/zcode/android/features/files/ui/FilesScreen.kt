@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import com.zcode.android.core.ui.components.minRowTouchTarget
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * §23.4 read-only workspace file browser (Phase 9.2): folder navigation via
@@ -334,7 +335,7 @@ fun FilesScreen(
                 val bmp = imageBytes?.let { b ->
                     runCatching { android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size) }.getOrNull()
                 }
-                Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
+                Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.fillMaxSize()) {
                     if (bmp != null) {
                         androidx.compose.foundation.Image(
                             bitmap = bmp.asImageBitmap(),
@@ -376,7 +377,7 @@ fun FilesScreen(
             } else if (textLoading && textState.isEmpty()) {
                 Text(stringResource(R.string.files_loading), style = MaterialTheme.typography.bodySmall)
             } else {
-            Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
+            Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.fillMaxSize()) {
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 // I3: scroll-end prefetch — near the last loaded line the next chunk
                 // loads itself (the manual "Load more" tap is gone). The honest cap:

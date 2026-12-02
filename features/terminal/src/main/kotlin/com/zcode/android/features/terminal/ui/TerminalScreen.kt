@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.zcode.android.core.ui.theme.ZCodeElevation
 
 /**
  * §21 terminal surface. Streaming output with ANSI SGR colors, bounded ring
@@ -185,7 +186,7 @@ fun TerminalScreen(
                         Text("${matches.size} matching line(s)", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Surface(tonalElevation = 1.dp, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Surface(tonalElevation = ZCodeElevation.card, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     // J7: copy-OUT is read-side — the visible buffer is selectable and one
                     // action copies it (paste stays ADR-gated, A3.18).
                     SelectionContainer(modifier = Modifier.fillMaxSize()) {
