@@ -194,6 +194,7 @@ fun GitScreen(
                 if (summary != null && summary.isRepository) {
                     ui = ui.copy(summary = summary, unavailable = false)
                     fetchChanges()
+                    fetchHistory()
                     fetchComparison()
                 }
                 refreshing = false
