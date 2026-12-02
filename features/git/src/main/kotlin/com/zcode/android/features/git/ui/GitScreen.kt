@@ -158,14 +158,7 @@ fun GitScreen(
         fetchComparison()
     }
 
-    LaunchedEffect(Unit) {
-        val summary = port.summary()
-        if (summary == null || !summary.isRepository) {
-            ui = ui.copy(unavailable = true)
-            return@LaunchedEffect
-        }
-        ui = ui.copy(summary = summary)
-        fetchChanges()
+    suspend fun fetchHistory() {
         val history = runCatching { port.commits(0, COMMIT_PAGE) }
         val historyError = history.exceptionOrNull()
         ui = ui.copy(
@@ -173,9 +166,20 @@ fun GitScreen(
                 ?: (emptyList<GitCommit>() to false),
             historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
         )
+    }
+
+    suspend fun fullLoad() {
+        val summary = port.summary()
+        val unavailableNow = summary == null || !summary.isRepository
+        ui = ui.copy(summary = summary, unavailable = unavailableNow)
+        if (unavailableNow) return
+        fetchChanges()
+        fetchHistory()
         // G53 (vc52 Phase 11): the branch comparison hydrates with the rest of the panel.
         fetchComparison()
     }
+
+    LaunchedEffect(Unit) { fullLoad() }
 
     // ONE scroll container: long change lists + an expanded inline diff must both
     // stay reachable (the old fixed Column pushed lower sections off-viewport).
@@ -245,24 +249,9 @@ fun GitScreen(
                 com.zcode.android.core.ui.components.EmptyState(
                     title = stringResource(R.string.git_unavailable),
                     action = {
-                        ZCodeButton(onClick = {
-                            scope.launch {
-                                val summary = port.summary()
-                                val unavailableNow = summary == null || !summary.isRepository
-                                ui = ui.copy(summary = summary, unavailable = unavailableNow)
-                                if (!unavailableNow) {
-                                    fetchChanges()
-                                    val history = runCatching { port.commits(0, COMMIT_PAGE) }
-                                    val historyError = history.exceptionOrNull()
-                                    ui = ui.copy(
-                                        commits = history.getOrNull()?.let { it.commits to it.hasMore }
-                                            ?: (emptyList<GitCommit>() to false),
-                                        historyError = historyError?.message ?: historyError?.javaClass?.simpleName,
-                                    )
-                                    fetchComparison()
-                                }
-                            }
-                        }) { Text(stringResource(com.zcode.android.core.ui.R.string.action_retry)) }
+                        ZCodeButton(onClick = { scope.launch { fullLoad() } }) {
+                            Text(stringResource(com.zcode.android.core.ui.R.string.action_retry))
+                        }
                     },
                 )
             }
