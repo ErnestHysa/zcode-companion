@@ -252,6 +252,26 @@
     <string name="workspace_name_hint">工作区名称</string>
     <string name="workspace_color_default">默认</string>
     <string name="workspace_edit_sync_hint">已连接时名称会同步至桌面端，颜色保存在本机。</string>
+    <!-- VC61-T04: 补全缺失的中文文案 -->
+    <string name="task_live_activity">进行中</string>
+    <string name="task_live_waiting">需要你</string>
+    <string name="task_live_ended">已结束</string>
+    <string name="tasks_ws_manage">管理</string>
+    <string name="workspace_manager_title">工作区</string>
+    <string name="workspace_manager_hint">点按以切换、排序、重命名或为任意工作区选择颜色。</string>
+    <string name="workspace_manager_rename_save">保存</string>
+    <string name="workspace_manager_up">上移</string>
+    <string name="workspace_manager_down">下移</string>
+    <string name="workflow_rename_action">重命名</string>
+    <string name="workflow_move_action">移至项目…</string>
+    <string name="workflow_delete_action">删除</string>
+    <string name="workflow_delete_title">删除 %1$s？</string>
+    <string name="workflow_delete_body">工作流文件 %1$s 将从磁盘中移除，此操作无法撤销。</string>
+    <string name="workflow_rename_title">编辑 %1$s</string>
+    <string name="workflow_move_title">将 %1$s 移至…</string>
+    <string name="workflow_move_none">没有其他工作区可接收此工作流。</string>
+    <string name="workflow_management_unavailable">无法发送管理请求。</string>
+    <string name="workflow_management_refused">桌面端已拒绝：%1$s</string>
     <!-- VC61-T01/T02/T12: 类型化提示文案 -->
     <string name="notice_task_create_failed">无法创建任务——请重试</string>
     <string name="notice_workspace_create_failed">无法创建工作区「%1$s」——请重试</string>
