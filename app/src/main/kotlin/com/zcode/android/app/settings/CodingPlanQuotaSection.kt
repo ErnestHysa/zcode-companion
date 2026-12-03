@@ -197,6 +197,7 @@ fun CodingPlanQuotaSection(
         }
     }
     LaunchedEffect(Unit) {
+        UsageMemory.resetFor(port)
         // VC61-L4: stale-while-revalidate — paint the last known entitlement instantly,
         // then refresh in the background.
         UsageMemory.entitlement?.let { seed ->

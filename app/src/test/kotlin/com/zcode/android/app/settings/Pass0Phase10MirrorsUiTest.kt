@@ -117,8 +117,8 @@ class Pass0Phase10MirrorsUiTest {
         rule.onNodeWithTag("style_row_custom-explain").assertExists()
         rule.onNodeWithTag("style_active_custom-explain").assertExists()
         rule.onAllNodesWithTag("style_switch").assertCountEquals(0)
-        rule.onAllNodesWithText("built-in").assertCountEquals(1)
-        rule.onAllNodesWithText("custom").assertCountEquals(1)
+        rule.onAllNodesWithText("Built-in").assertCountEquals(1) // VC61-S-13: localized label
+        rule.onAllNodesWithText("Custom").assertCountEquals(1)
     }
 
     @Test

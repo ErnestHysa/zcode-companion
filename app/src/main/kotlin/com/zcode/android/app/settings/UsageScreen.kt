@@ -97,10 +97,21 @@ private val USAGE_RANGES = listOf("7d", "30d", "all")
  * desktop's answer is range-scoped; the entitlement is single.
  */
 internal object UsageMemory {
+    /** VC61-L4: a different port instance (every test fake) cold-starts the slots. */
+    @Volatile private var owner: Any? = null
+
     val appUsage = java.util.concurrent.ConcurrentHashMap<String, AppUsageSnapshot>()
 
     @Volatile
     var entitlement: com.zcode.android.domain.model.UsageEntitlement? = null
+
+    fun resetFor(newOwner: Any) {
+        if (owner !== newOwner) {
+            owner = newOwner
+            appUsage.clear()
+            entitlement = null
+        }
+    }
 }
 
 @Composable
@@ -133,6 +144,7 @@ fun UsageScreen(
         scope.launch { loadNow(rangeKey) }
     }
     LaunchedEffect(Unit) {
+        UsageMemory.resetFor(port)
         // VC61-L4: stale-while-revalidate — paint the last known range instantly, then
         // refresh in the background.
         UsageMemory.appUsage[range]?.let { seed ->

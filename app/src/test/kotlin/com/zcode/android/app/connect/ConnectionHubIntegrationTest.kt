@@ -795,6 +795,11 @@ internal class FakeConversationRepository : ConversationRepository {
 
     fun epochFor(sessionId: String): String? = epochs[sessionId]?.value
 
+    /** VC61-L1: tests that drive the port's anchor-gated reads seed the epoch directly. */
+    fun seedEpoch(sessionId: String, epoch: String) {
+        epochs.getOrPut(sessionId) { MutableStateFlow(null) }.value = epoch
+    }
+
     override fun observeRows(sessionId: SessionId): Flow<List<ConversationRow>> =
         rows.getOrPut(sessionId.raw) { MutableStateFlow(emptyList()) }
 

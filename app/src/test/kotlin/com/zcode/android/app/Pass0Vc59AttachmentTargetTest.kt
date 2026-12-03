@@ -129,9 +129,10 @@ class Pass0Vc59AttachmentTargetTest {
             log = log,
             v2Client = RelayV2Client(log = log),
         )
+        val conversationRepo = FakeConversationRepository()
         val convPort = DefaultConversationPort(
             hub = hub,
-            conversationRepo = FakeConversationRepository(),
+            conversationRepo = conversationRepo,
             vault = vault,
             attachmentCacheDir = File(System.getProperty("java.io.tmpdir"), "vc59-att-cache"),
         )
@@ -154,6 +155,9 @@ class Pass0Vc59AttachmentTargetTest {
             val ref = (upload as com.zcode.android.features.conversation.port.ConversationPort.UploadResult.Committed).ref
 
             // 2. Preview THROUGH the new target path — strict mock enforces J2.
+            // VC61-L1: the read waits for the conversation anchor — seed it (a real
+            // session has it from the post-subscribe snapshot).
+            conversationRepo.seedEpoch(taskId, "vc59-epoch-1")
             val bytes = convPort.fetchAttachmentPreview(taskId, ref, rowId, entityId, attachmentIndex = 0)
             assertNotNull("preview returned null under strict target schema!", bytes)
             assertEquals(png.size, bytes!!.size)

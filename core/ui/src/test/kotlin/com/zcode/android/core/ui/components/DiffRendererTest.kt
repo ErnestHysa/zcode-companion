@@ -56,7 +56,7 @@ class DiffRendererTest {
                 DiffViewerContent(files = listOf(DiffFile(path = "logo.png", binary = true)))
             }
         }
-        compose.onNodeWithText("binary file changed").assertExists()
+        compose.onNodeWithText("Binary file changed").assertExists() // VC61-G-13: localized face
         compose.onNodeWithText("Tap to expand").assertDoesNotExist()
     }
 
@@ -72,7 +72,7 @@ class DiffRendererTest {
             ZCodeTheme { DiffViewerContent(files = listOf(big)) }
         }
         compose.onNodeWithText("big.txt", substring = true).assertExists()
-        compose.onNodeWithText("large diff — 5001 changed lines — open the per-file view on the desktop").assertExists()
+        compose.onNodeWithText("Large diff — 5001 changed lines — open the per-file view on the desktop").assertExists() // VC61-G-13 (plain %1$d: no locale grouping)
     }
 
     @Test
@@ -112,7 +112,7 @@ class DiffRendererTest {
             ZCodeTheme { DiffViewerContent(files = listOf(simpleFile())) }
         }
         compose.onNodeWithText("src/A.kt")
-            .assertContentDescriptionContains("diff for src/A.kt, plus 1, minus 1")
+            .assertContentDescriptionContains("diff for src/A.kt, 1 added, 1 removed") // VC61-G-13: localized fragments
     }
 
     @Test
@@ -146,7 +146,7 @@ class DiffRendererTest {
     @Test
     fun `empty file list renders the empty state (INV-11)`() {
         compose.setContent { ZCodeTheme { DiffViewerContent(files = emptyList()) } }
-        compose.onNodeWithText("No file changes recorded for this turn.").assertExists()
+        compose.onNodeWithText("No file changes recorded for this turn.").assertExists() // unchanged en value
     }
 
     @Test
