@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 /**
  * §24.2 channels — created at FIRST RUN (Android 26+ requirement; minSdk 26). The
  * ids/importances are the §24.1 table verbatim: approvals ride HIGH (sound+vibrate),
- * task outcomes DEFAULT, workflow progress SILENT (reserved; nothing posts to it
+ * task outcomes DEFAULT, workflow progress IMPORTANCE_MIN (VC61-D-15: the doc said "SILENT (reserved)" while the code ships IMPORTANCE_MIN — aligned to the code)
  * until a workflow surface exists), and the §24.5 Live-connection FGS indicator is
  * its own LOW channel (no sound, no heads-up — a persistent status, not an alert).
  */

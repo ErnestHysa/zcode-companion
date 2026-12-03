@@ -405,7 +405,8 @@ class AppContainer(context: Context) {
                 com.zcode.android.app.update.AppUpdateController.ensureUpdatesChannel(appContext)
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 val n = NotificationCompat.Builder(appContext, com.zcode.android.app.update.AppUpdateController.UPDATES_CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    // VC61-D-12: the app shield, like every other shade entry.
+                .setSmallIcon(com.zcode.android.core.notifications.R.drawable.ic_notif_shield)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setContentIntent(

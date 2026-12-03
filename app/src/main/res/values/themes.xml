@@ -12,7 +12,8 @@
          MainActivity calls installSplashScreen() and hands off to Theme.ZCode. -->
     <style name="Theme.ZCode.Launch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/window_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <!-- VC61-D-20: the single-layer foreground vector — the full adaptive icon crops oddly inside the splash circle. -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.ZCode</item>
     </style>
 </resources>

@@ -77,7 +77,8 @@ class PendingApprovalsWidget : GlanceAppWidget() {
                         text = state.headline(context),
                         style = TextStyle(
                             color = if (state.count > 0) {
-                                ColorProvider(Color(0xFFE6A23C))
+                                // VC61-D-07: the pending amber now matches statusWaiting/widget_preview_accent (one amber).
+            ColorProvider(Color(0xFFE6A817))
                             } else {
                                 GlanceTheme.colors.onSurfaceVariant
                             },

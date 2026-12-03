@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zcode.android.app.R
+import com.zcode.android.core.ui.components.ZCodeButton
 
 /**
  * F-34-E (vc52 Phase 8): the post-pairing notification step — shown at the END of a
@@ -77,7 +78,7 @@ fun NotificationSetupScreen(
                 modifier = Modifier.testTag("notification_setup_enabled"),
             )
         } else {
-            Button(
+            ZCodeButton(
                 onClick = {
                     if (NotificationsGate.needsRuntimeGrant(context)) {
                         ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
