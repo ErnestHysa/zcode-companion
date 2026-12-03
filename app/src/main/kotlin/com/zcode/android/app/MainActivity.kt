@@ -338,11 +338,16 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         container.log.info("app.lifecycle", "onStart")
-        container.hub.foregroundTrigger()
-        container.ensureLiveConnectionIfEnabled(fromForeground = true)
-        // §9.9/Phase 8: the broker suppresses while foregrounded and re-posts still-
-        // open attention items on the next background entry.
-        container.notifications.onForeground()
+        // VC61-L6 (D-01): during the double-create cold start the DYING first
+        // instance's lifecycle edges raced the live one. Only the container's current
+        // host drives foreground state.
+        if (container.host() === this) {
+            container.hub.foregroundTrigger()
+            container.ensureLiveConnectionIfEnabled(fromForeground = true)
+            // §9.9/Phase 8: the broker suppresses while foregrounded and re-posts still-
+            // open attention items on the next background entry.
+            container.notifications.onForeground()
+        }
     }
 
     override fun onStop() {

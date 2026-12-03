@@ -678,10 +678,19 @@ class ConnectionHub(
      * killed the just-established pairing, found by the HistoryPagination suite);
      * a DIFFERENT active endpoint (a direct one) does a real switch.
      */
-    fun onPairingCompleted() {
+    /**
+     * VC61-L6 (D-01): [adoptOnlyIfNone] guards the cold-restore edge of a RECREATED
+     * activity — the double-create cold start (launcher re-tap / PendingIntent intent
+     * hitting the singleTask root mid-launch) re-ran this adoption and flipped a
+     * persisted direct-endpoint selection back to relay (the documented F-P2-A wedge),
+     * plus doubled the foreground edges. When an endpoint is already resolved the
+     * identity is bound; there is nothing to adopt.
+     */
+    fun onPairingCompleted(adoptOnlyIfNone: Boolean = false) {
         started = true
         val meta = vault.loadMetadata() ?: return
         val current = _endpoint.value
+        if (adoptOnlyIfNone && current != null) return
         if (current != null && current.endpointId.raw != meta.endpointId) {
             scope.launch { switchTo(meta.endpointId) }
             return

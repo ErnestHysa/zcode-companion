@@ -200,7 +200,11 @@ fun ZCodeApp(
                     nav.navigate(Routes.TASKS) { popUpTo(Routes.PAIRING) { inclusive = true } }
                 }
             }
-            else -> container.hub.onPairingCompleted()
+            else ->
+                // VC61-L6 (D-01): the cold-restore edge (recreated activity) adopts the
+                // pairing identity ONLY when the hub has no endpoint yet — never over a
+                // resolved selection.
+                container.hub.onPairingCompleted(adoptOnlyIfNone = container.hub.endpoint.value != null)
         }
     }
 
@@ -296,7 +300,9 @@ fun ZCodeApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+        // VC61-D-09: without a bottomBar the host sits flush with the display bottom (inside
+                    // the gesture zone) — lift it above the nav bar.
+                    snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState, Modifier.navigationBarsPadding()) },
         // Each route hosts its own Scaffold (ZCodeTopBar insets): the root must not
         // add system-bar insets a second time. The snackbar still avoids the nav bar
         // through its own host placement.
