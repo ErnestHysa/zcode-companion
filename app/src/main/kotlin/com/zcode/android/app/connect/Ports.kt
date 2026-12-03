@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Composition-root implementations of the feature ports (the ONLY meeting point of
@@ -296,6 +298,59 @@ class DefaultConversationPort(
      * (§7.11 identity dedupe).
      */
     private val workspaceByTask = java.util.concurrent.ConcurrentHashMap<String, WorkspaceIdentityKey>()
+
+    /**
+     * VC61-L2: one in-memory byte cache shared by every attachment read path (row-chip
+     * preview, zoom viewer, external open). Field diagnostics showed a three-photo
+     * conversation re-streaming ~8 MB — the viewer path (`attachmentReadV4`) ran twice
+     * per ref with zero reuse. Keyed endpoint|taskId|ref (refs are session-scoped) and
+     * LRU-capped at [ATTACHMENT_CACHE_MAX_BYTES]; entries are immutable desktop objects,
+     * so memory pressure is the only eviction trigger.
+     */
+    private val attachmentBytes = AttachmentByteCache(ATTACHMENT_CACHE_MAX_BYTES)
+
+    private fun attachmentCacheKey(taskId: String, ref: String): String =
+        "${hub.endpoint.value?.endpointId?.raw.orEmpty()}|$taskId|$ref"
+
+    /**
+     * VC61-L1: the conversation anchor is the post-subscribe snapshot epoch — it flips
+     * non-null exactly when `subscribeConversationV4` has acked and the snapshot has
+     * been applied. Attachment reads wait for it (bounded) so they cannot race the
+     * subscription and fault `shareReadNotAuthorized`; on timeout the caller degrades
+     * exactly as it would have on a refused read, minus the wire fault.
+     */
+    private suspend fun awaitConversationAnchor(taskId: String): Boolean =
+        withTimeoutOrNull(6_000) {
+            conversationRepo.observeEpoch(com.zcode.android.domain.ids.SessionId(taskId))
+                .filterNotNull().first()
+        } != null
+
+    /** VC61-L2 cache entry: mediaType (from the wire) + the immutable bytes. */
+    private class CachedAttachment(val mediaType: String?, val data: ByteArray)
+
+    private class AttachmentByteCache(private val maxBytes: Int) {
+        private val map = LinkedHashMap<String, CachedAttachment>(16, 0.75f, true)
+        private var total = 0
+
+        @Synchronized
+        fun get(key: String): ByteArray? = map[key]?.data
+
+        @Synchronized
+        fun put(key: String, mediaType: String?, data: ByteArray) {
+            if (data.isEmpty() || data.size > maxBytes) return
+            map[key]?.let { total -= it.data.size }
+            map[key] = CachedAttachment(mediaType, data)
+            total += data.size
+            while (total > maxBytes) {
+                val eldest = map.entries.firstOrNull() ?: break
+                map.remove(eldest.key)
+                total -= eldest.value.data.size
+            }
+        }
+
+        @Synchronized
+        fun getWithMediaType(key: String): CachedAttachment? = map[key]
+    }
 
     override suspend fun task(taskId: String): Task? =
         hub.currentTasks().firstOrNull { it.taskId == taskId }
@@ -865,8 +920,18 @@ class DefaultConversationPort(
         targetRowId: Long,
         targetEntityId: String?,
         attachmentIndex: Int,
-    ): ByteArray? =
-        try {
+    ): ByteArray? {
+        // VC61-L2: the chip, the zoom viewer and external open share one per-reference
+        // byte cache — a re-open must not re-stream the same object.
+        val cacheKey = attachmentCacheKey(taskId, ref)
+        attachmentBytes.get(cacheKey)?.let { return it }
+        // VC61-L1: wait for the conversation anchor (the post-subscribe snapshot epoch)
+        // so the first chip paint cannot race subscribeConversationV4 and fault
+        // shareReadNotAuthorized — the exact field signature (the read went out ~0.84s
+        // before the subscribe acked, was refused, and only the timeline re-key's
+        // accidental recomposition retry recovered it).
+        if (!awaitConversationAnchor(taskId)) return null
+        return try {
             // G16 (vc51 Phase 4D): preview quality rides the conversation-scoped channel
             // (an 8× budget; the previewSource verdict gates the strategy and the shipped
             // host answers "chunked" for a mobile client). A refused leg degrades to the
@@ -880,16 +945,18 @@ class DefaultConversationPort(
             val target = hub.workspaceTargetForTask(taskId)
             val tools = hub.phase9()
             val targetable = targetEntityId?.trim()?.isNotEmpty() == true
-            if (targetable && tools.attachmentPreviewSourceKind(
+            val bytes = if (targetable && tools.attachmentPreviewSourceKind(
                     taskId, ref, attachmentIndex = attachmentIndex,
                     targetRowId = targetRowId, targetEntityId = targetEntityId,
                     workspacePath = target?.first, workspaceIdentity = target?.second,
                 ) == "chunked"
             ) {
+                // VC61-L2: chips decode at ≤512px — 1 MiB covers the thumbnail budget.
                 tools.attachmentPreviewQuality(
                     taskId, ref,
                     targetRowId = targetRowId, targetEntityId = targetEntityId!!, attachmentIndex = attachmentIndex,
                     workspacePath = target?.first, workspaceIdentity = target?.second,
+                    maxBytes = 1 * 1024 * 1024,
                 )
             } else {
                 tools.attachmentPreview(
@@ -900,10 +967,13 @@ class DefaultConversationPort(
                     workspacePath = target?.first, workspaceIdentity = target?.second,
                 )
             }
+            if (bytes != null && bytes.isNotEmpty()) attachmentBytes.put(cacheKey, null, bytes)
+            bytes
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
+    }
 
     /**
      * Phase 4C (C2): three INDEPENDENT legs — custom/plugin commands (`commands.list`),
@@ -1365,9 +1435,25 @@ class DefaultConversationPort(
         targetEntityId: String?,
         attachmentIndex: Int?,
     ): ConversationPort.AttachmentFetchResult {
-        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForTask(taskId) ?: (null to null)
         val safeRef = ref.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val out = java.io.File(attachmentCacheDir, "$taskId-$safeRef.bin")
+        // VC61-L2: the viewer/external path shares the chip's byte cache — on a hit the
+        // cached object is materialized to the file with NO wire round-trip (the field
+        // log streamed the same ~1 MB object twice per ref).
+        val cacheKey = attachmentCacheKey(taskId, ref)
+        attachmentBytes.getWithMediaType(cacheKey)?.let { cached ->
+            out.writeBytes(cached.data)
+            return ConversationPort.AttachmentFetchResult(out, cached.mediaType, cached.data.size.toLong(), null)
+        }
+        // VC61-L1: the viewer has the identical subscribe race as the chip.
+        if (!awaitConversationAnchor(taskId)) {
+            return ConversationPort.AttachmentFetchResult(null, null, 0, "attachment unavailable")
+        }
+        val (workspacePath, workspaceIdentity) = hub.workspaceTargetForTask(taskId) ?: (null to null)
+        // VC61-L2: the sink used to APPEND onto a pre-existing file (no truncate at
+        // entry) — a second fetch of the same attachment doubled the file and corrupted
+        // the image. Start clean every fetch.
+        out.delete()
         return try {
             val (mediaType, totalBytes) = hub.phase9().attachmentReadAll(
                 sessionId = taskId,
@@ -1381,13 +1467,24 @@ class DefaultConversationPort(
                 workspacePath = workspacePath,
                 workspaceIdentity = workspaceIdentity,
             )
-            ConversationPort.AttachmentFetchResult(out, mediaType, totalBytes, null)
+            val result = ConversationPort.AttachmentFetchResult(out, mediaType, totalBytes, null)
+            // VC61-L2: share the fetched object with the chip/preview path.
+            runCatching {
+                val data = out.readBytes()
+                if (data.isNotEmpty()) attachmentBytes.put(cacheKey, mediaType, data)
+            }
+            result
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             hub.log.warn("port.attachmentFetch", "task=$taskId ${e.javaClass.simpleName}: ${e.message?.take(120)}")
             out.delete()
             ConversationPort.AttachmentFetchResult(null, null, 0, e.message ?: "attachment unavailable")
         }
+    }
+
+    private companion object {
+        /** VC61-L2: the shared in-memory attachment budget (~4 × 4 MiB objects). */
+        const val ATTACHMENT_CACHE_MAX_BYTES = 16 * 1024 * 1024
     }
 }
 
