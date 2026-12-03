@@ -114,6 +114,12 @@ fun GitScreen(
     var pushFor by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var discardFor by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // VC61-G-17/LINT: deferred toast strings resolve from a template captured IN
+    // composition (LocalContext.getString in a coroutine is the flagged pattern).
+    val commitDoneTemplate = stringResource(R.string.commit_done, "%s")
+    val pushDoneTemplate = stringResource(R.string.push_done, "%s")
+    val branchesSwitchedTemplate = stringResource(R.string.branches_switched, "%s")
     val notifierGit = com.zcode.android.core.ui.components.LocalNotifier.current
     val discardOneCopy = stringResource(R.string.discard_done, 1)
     val generateUnavailableCopy = stringResource(R.string.commit_generate_unavailable)
@@ -505,7 +511,7 @@ fun GitScreen(
                     val outcome = port.commitOutcome(message, stagedOnly = !includeUnstaged)
                     val hash = outcome.result?.commitHash
                     if (hash != null) {
-                        notifierGit.show(context.getString(R.string.commit_done, hash.take(8)))
+                        notifierGit.show(commitDoneTemplate.format(hash.take(8)))
                         fetchChanges()
                         if (andPush) {
                             val summary = ui.summary
@@ -538,7 +544,7 @@ fun GitScreen(
                     // branch was the silent kill (the dialog closed pre-result).
                     val outcome = port.pushOutcome()
                     if (outcome.result != null) {
-                        notifierGit.show(context.getString(R.string.push_done, branchName))
+                        notifierGit.show(pushDoneTemplate.format(branchName))
                     } else {
                         val face = outcome.refusal
                         notifierGit.show(
@@ -579,7 +585,7 @@ fun GitScreen(
                 scope.launch {
                     val result = port.switchBranch(name)
                     if (result?.issues?.isNotEmpty() == true) gitBranchIssue = result.issues.first()
-                    else if (result != null) notifierGit.show(context.getString(R.string.branches_switched, name))
+                    else if (result != null) notifierGit.show(branchesSwitchedTemplate.format(name))
                     if (result != null) refetchAfterWriteAck()
                 }
             },
@@ -588,7 +594,7 @@ fun GitScreen(
                 scope.launch {
                     val result = port.createBranchAndSwitch(name)
                     if (result?.issues?.isNotEmpty() == true) gitBranchIssue = result.issues.first()
-                    else if (result != null) notifierGit.show(context.getString(R.string.branches_switched, name))
+                    else if (result != null) notifierGit.show(branchesSwitchedTemplate.format(name))
                     if (result != null) refetchAfterWriteAck()
                 }
             },
@@ -956,6 +962,9 @@ private data class GitUiState(
 private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    // VC61-G-17/LINT: composition-captured template (LocalContext.getString in a
+    // coroutine is the flagged pattern).
+    val checkpointCreatedTemplate = stringResource(R.string.checkpoint_created, "%s")
     val notifier = com.zcode.android.core.ui.components.LocalNotifier.current
     val failedCopy = stringResource(R.string.checkpoint_failed)
 
@@ -1018,7 +1027,7 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                                 // dedupe against the hydrated history (a create can
                                 // re-report an id the host already listed)
                                 checkpoints = (listOf(meta) + checkpoints).distinctBy { it.checkpointId }
-                                notifier.show(context.getString(R.string.checkpoint_created, meta.checkpointId))
+                                notifier.show(checkpointCreatedTemplate.format(meta.checkpointId))
                             } else {
                                 notifier.show(failedCopy, long = true)
                             }
@@ -1113,7 +1122,10 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                                     val result = port.restoreCheckpoints(f.checkpointId, t.checkpointId, force = false)
                                     when {
                                         result == null -> notifier.show(failedCopy, long = true)
-                                        result.success -> notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
+                                        result.success -> {
+                                            @Suppress("LocalContextGetResourceValueCall") // int-arg deferred format — no off-composition stringResource form exists
+                                            notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
+                                        }
                                         // F-P45-A: the conflict arm carries the CONFIRMED
                                         // pair (f = the restore target, t = the head) —
                                         // never a recomputed list index.
@@ -1148,8 +1160,10 @@ private fun CheckpointsCard(port: GitPort, modifier: Modifier = Modifier) {
                             scope.launch {
                                 try {
                                     val result = port.restoreCheckpoints(f.checkpointId, to.checkpointId, force = true)
-                                    if (result?.success == true) notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
-                                    else notifier.show(failedCopy, long = true)
+                                    if (result?.success == true) {
+                                        @Suppress("LocalContextGetResourceValueCall") // int-arg deferred format (restore force arm)
+                                        notifier.show(context.getString(R.string.checkpoint_restored, result.restoredPaths.size))
+                                    } else notifier.show(failedCopy, long = true)
                                 } finally {
                                     busy = false
                                 }

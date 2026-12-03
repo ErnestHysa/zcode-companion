@@ -1185,10 +1185,8 @@ private fun ConversationRoute(
                     // notice (the diagnostic stays in the ring).
                     container.log.warn("attachment.open", "download failed: ${result?.error?.take(80)}")
                     notifier.show(
-                        context.getString(
-                            com.zcode.android.features.conversation.R.string.artifact_download_failed,
-                            att.fileName,
-                        ),
+                        // VC61: the pre-resolved copy lambda (template captured in composition).
+                        artifactDownloadFailedCopy(att.fileName),
                     )
                     return@launch
                 }

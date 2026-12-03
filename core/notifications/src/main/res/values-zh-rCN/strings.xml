@@ -33,4 +33,5 @@
     <plurals name="notif_group_summary_text">
         <item quantity="other">%1$d 条活动通知</item>
     </plurals>
+    <string name="notif_cua_permission">桌面端的电脑使用需要 macOS 权限（%1$s）— 请在 Mac 上授权</string>
 </resources>

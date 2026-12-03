@@ -131,4 +131,8 @@
     <string name="err_msg_fault_runtime">桌面端上的钩子阻止了此操作（%1$s）。</string>
     <string name="err_msg_fault_untrusted">桌面端因非受信连接拒绝执行（%1$s）— 请重新连接。</string>
     <string name="err_msg_fault_terminal">终端连接被拒绝（%1$s）— 请重新打开终端。</string>
+    <!-- VC61: the CUA-permission card keys that shipped en-only (MissingTranslation lint). -->
+    <string name="cua_card_title">电脑使用需要 macOS 权限</string>
+    <string name="cua_permission_text">桌面端的电脑使用需要 macOS 权限（%1$s）— 请在 Mac 上授权</string>
+    <string name="cua_card_dismiss">知道了</string>
 </resources>

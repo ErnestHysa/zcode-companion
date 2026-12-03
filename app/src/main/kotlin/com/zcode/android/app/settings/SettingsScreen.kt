@@ -1225,10 +1225,13 @@ private fun NotificationsSection(container: AppContainer) {
         subtitle = stringResource(R.string.settings_terminal_input_opt_in_sub),
         tag = "settings_terminal_input_opt_in",
         checked = prefs.terminalInputOptIn,
+        // VC61: the deferred-prompt title resolves in composition (LocalContext.getString
+        // inside the coroutine is the flagged pattern).
+        val terminalInputConfirmCopy = stringResource(R.string.settings_terminal_input_confirm_title)
         onToggle = { want ->
             scope.launch {
                 if (want) {
-                    val granted = credentialConfirm?.invoke(context.getString(R.string.settings_terminal_input_confirm_title)) ?: false
+                    val granted = credentialConfirm?.invoke(terminalInputConfirmCopy) ?: false
                     container.terminalPort.setInputOptIn(enabled = true, granted = granted)
                 } else {
                     // OFF never prompts; the controller disarms now (ADR-022 layer 3).
