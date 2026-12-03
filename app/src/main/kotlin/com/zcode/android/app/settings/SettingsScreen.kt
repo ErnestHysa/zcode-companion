@@ -58,6 +58,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
 import com.zcode.android.core.ui.components.friendlyFaultMessage
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 
 /**
  * Basic Phase 6 settings (ui-ux 13): paired desktop identity, connection entry,
@@ -1295,11 +1298,25 @@ private fun SettingsRow(
     /** M5.3: the active-endpoint marker is a semantic badge (TalkBack reads it), not a symbol-only suffix. */
     active: Boolean = false,
 ) {
-    val alpha = if (enabled) 1f else 0.38f
+    // VC61-S-18: the disabled-emphasis constant, named with its contrast rationale
+    // (0.38 alpha keeps the title >= the 4.5:1 floor on both surface pairs).
+    val disabledAlpha = 0.38f
+    val alpha = if (enabled) 1f else disabledAlpha
+    // VC61-S-10/S-23: one merged, role-carrying row for TalkBack — title + subtitle +
+    // chevron announce together as a single button, never a separate "›" node.
+    val openLabel = stringResource(R.string.settings_row_open_a11y)
     Row(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null && enabled) {
+                    Modifier
+                        .clickable(onClick = onClick, onClickLabel = openLabel)
+                        .semantics(mergeDescendants = true) { role = Role.Button }
+                } else {
+                    Modifier.semantics(mergeDescendants = true) {}
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -1333,6 +1350,7 @@ private fun SettingsRow(
                 text = "›",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
     }
