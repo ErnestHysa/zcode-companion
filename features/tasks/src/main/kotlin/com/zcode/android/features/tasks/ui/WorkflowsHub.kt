@@ -56,6 +56,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import kotlinx.coroutines.launch
+import com.zcode.android.features.tasks.AppScopeReads
 
 /**
  * L6.4 (gaps-and-polish Phase 5A): the saved-workflow hub the phone lacked — the desktop's
@@ -73,6 +74,9 @@ fun WorkflowsHub(
     onStartWorkflow: (taskId: String, name: String, scope: String?, args: Map<String, String>) -> Unit,
     modifier: Modifier = Modifier,
     reloadKey: Any? = null,
+    // VC61-L5: the active-workspace key scoping the process cache slot (the hub
+    // renders one workspace's workflows; a switch re-keys by mismatch).
+    cacheKey: String = "active",
     /** F-SPAM: the hub's CONNECTED truth — the load re-runs on the flip (V2 pattern). */
     connected: Boolean = true,
     /** G42-P23: the received workspaces for MOVE-to-project (null = the action hides). */
@@ -94,13 +98,39 @@ fun WorkflowsHub(
     val managementRefusedFmt = stringResource(R.string.workflow_management_refused, "%1\$s")
     LaunchedEffect(port, reloadKey, connected) {
         if (!connected) return@LaunchedEffect
+        // VC61-L5: paint the process cache instantly, then refresh; a fresh-enough
+        // cache skips the wire on passive re-entry (reload() after a mutation always
+        // re-fetches and writes through).
+        suspend fun fetchWorkflows() {
+            val workflows = port.savedWorkflows()
+            val freshRuns = port.savedWorkflowRuns() ?: emptyList()
+            list = workflows
+            runs = freshRuns
+            loaded = true
+            AppScopeReads.workflowsList = workflows
+            AppScopeReads.workflowRuns = freshRuns
+            AppScopeReads.workflowsWorkspaceKey = cacheKey
+            AppScopeReads.workflowsAtMs = System.currentTimeMillis()
+        }
+        AppScopeReads.workflowsList?.let { cached ->
+            if (AppScopeReads.workflowsWorkspaceKey == cacheKey) {
+                list = cached
+                runs = AppScopeReads.workflowRuns ?: emptyList()
+                loaded = true
+                if (System.currentTimeMillis() - AppScopeReads.workflowsAtMs < AppScopeReads.FRESH_MS) return@LaunchedEffect
+            }
+        }
+        fetchWorkflows()
+    }
+    suspend fun reload() {
+        AppScopeReads.invalidateWorkflows()
         list = port.savedWorkflows()
         runs = port.savedWorkflowRuns() ?: emptyList()
         loaded = true
-    }
-    suspend fun reload() {
-        list = port.savedWorkflows()
-        runs = port.savedWorkflowRuns() ?: emptyList()
+        AppScopeReads.workflowsList = list
+        AppScopeReads.workflowRuns = runs
+        AppScopeReads.workflowsWorkspaceKey = cacheKey
+        AppScopeReads.workflowsAtMs = System.currentTimeMillis()
     }
     val hub = list ?: return // unavailable → hidden (§13.3 hidden fallback)
     if (!loaded) return

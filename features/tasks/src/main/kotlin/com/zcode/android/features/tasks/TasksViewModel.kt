@@ -527,7 +527,19 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
 
     /** Refresh the custom-group structure (null = plain workspace sections). */
     fun loadGroups() {
-        scope.launch { groupedView.value = port.listGroupedView() ?: emptyList() }
+        scope.launch {
+            // VC61-L5: instant paint from the process cache; a fresh-enough cache also
+            // skips the wire (mutations and explicit refreshes always re-fetch). The
+            // grouped view spans the whole endpoint (no workspace key in its shape).
+            AppScopeReads.groups?.let { cached ->
+                groupedView.value = cached
+                if (System.currentTimeMillis() - AppScopeReads.groupsAtMs < AppScopeReads.FRESH_MS) return@launch
+            }
+            val fresh = port.listGroupedView() ?: emptyList()
+            groupedView.value = fresh
+            AppScopeReads.groups = fresh
+            AppScopeReads.groupsAtMs = System.currentTimeMillis()
+        }
     }
 
     fun createGroup(title: String, color: com.zcode.android.domain.model.TaskGroupColor) {
@@ -651,6 +663,8 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
                 port.refresh()
                 applyAutoArchivePolicy()
                 groupedView.value = port.listGroupedView() ?: emptyList()
+        AppScopeReads.groups = groupedView.value
+        AppScopeReads.groupsAtMs = System.currentTimeMillis()
             } finally {
                 _refreshInProgress.value = false
             }

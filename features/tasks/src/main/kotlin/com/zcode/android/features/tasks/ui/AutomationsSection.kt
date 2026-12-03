@@ -47,6 +47,7 @@ import com.zcode.android.core.ui.components.relativeTimeLabelLive
 import com.zcode.android.domain.model.AutomationRow
 import com.zcode.android.domain.model.AutomationRunRow
 import com.zcode.android.domain.model.OffPeakTaskRow
+import com.zcode.android.features.tasks.AppScopeReads
 import com.zcode.android.features.tasks.R
 import com.zcode.android.features.tasks.port.AutomationSchedule
 import com.zcode.android.features.tasks.port.AutomationsPort
@@ -87,6 +88,8 @@ fun AutomationsSection(
     // B2.11: per-automation in-flight set — a second tap while busy is DROPPED.
     var busyIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var editing by remember { mutableStateOf<AutomationRow?>(null) }
+    // VC61-L5: stable reload epoch for WorkflowsHub (bumped on mutation reloads only).
+    var workflowsEpoch by remember { mutableStateOf(0) }
     var creating by remember { mutableStateOf(false) }
     // L6.2: the off-peak row awaiting its cancel confirm.
     var pendingCancel by remember { mutableStateOf<OffPeakTaskRow?>(null) }
@@ -104,10 +107,30 @@ fun AutomationsSection(
     val offpeakCreateFailedCopy = stringResource(R.string.offpeak_create_failed)
     val offpeakDeleteFailedCopy = stringResource(R.string.offpeak_delete_failed)
 
-    suspend fun load() {
+
+    fun workspaceKeyFor(): String = lists?.automations?.firstOrNull()?.workspaceKey ?: "active"
+
+    suspend fun load(force: Boolean = false) {
+        // VC61-L5: instant paint from the process cache, then a background-fresh fetch;
+        // a fresh-enough cache skips the wire on passive re-entry (pull-to-refresh and
+        // mutation write-throughs always re-fetch via load(force = true)).
+        if (!force) {
+            AppScopeReads.lists?.let { cached ->
+                if (AppScopeReads.listsWorkspaceKey == workspaceKeyFor()) {
+                    lists = cached
+                    loading = false
+                    if (System.currentTimeMillis() - AppScopeReads.listsAtMs < AppScopeReads.FRESH_MS) return
+                }
+            }
+        }
         try {
             lists = runCatching { port.lists() }.getOrElse { err ->
                 AutomationsPort.Lists(null, null, err.message ?: "connection_error")
+            }
+            if (lists?.error == null) {
+                AppScopeReads.lists = lists
+                AppScopeReads.listsWorkspaceKey = workspaceKeyFor()
+                AppScopeReads.listsAtMs = System.currentTimeMillis()
             }
         } finally {
             loading = false
@@ -118,14 +141,12 @@ fun AutomationsSection(
     // RECOVERING injected seq=1 frames ahead of bridge.open and spammed closed channels.
     LaunchedEffect(port, connected) {
         if (!connected) return@LaunchedEffect
-        load()
+        load(force = false)
     }
 
     fun refresh() {
-        scope.launch { load() }
+        scope.launch { load(force = true) }
     }
-
-    fun workspaceKeyFor(): String = lists?.automations?.firstOrNull()?.workspaceKey ?: "active"
 
     /** One guarded op per automation id: drops re-entry while in flight. */
     fun guarded(id: String, op: suspend () -> Unit) {
@@ -194,11 +215,11 @@ fun AutomationsSection(
                                     AutomationsPort.RunNowOutcome.DUPLICATE -> notifier.show(duplicateCopy)
                                     AutomationsPort.RunNowOutcome.FAILED -> notifier.show(runFailedCopy, long = true)
                                 }
-                                load()
+                                load(force = true); workflowsEpoch++
                             }
                         },
-                        onToggle = { enabled -> guarded(id) { port.setEnabled(id, enabled); load() } },
-                        onRestart = { guarded(id) { port.restart(id); load() } },
+                        onToggle = { enabled -> guarded(id) { port.setEnabled(id, enabled); load(force = true); workflowsEpoch++ } },
+                        onRestart = { guarded(id) { port.restart(id); load(force = true); workflowsEpoch++ } },
                         onEdit = { editing = automation },
                         onDelete = { confirmDelete = automation },
                         onHistory = { historyFor = automation },
@@ -220,7 +241,12 @@ fun AutomationsSection(
                 port = port,
                 tasks = workflowTasks,
                 onStartWorkflow = start,
-                reloadKey = lists,
+                // VC61-L5: the hub's effect keyed on the lists INSTANCE — every load()
+                // produced a fresh data class and refetched BOTH workflow RPCs (the
+                // doubled per-entry calls in the field census). Key on a stable epoch
+                // that only mutation reloads bump; the hub paints its own cache seed.
+                reloadKey = workflowsEpoch,
+                cacheKey = workspaceKeyFor(),
                 connected = connected,
                 workspaces = workspaces,
             )
@@ -250,8 +276,8 @@ fun AutomationsSection(
                 OffPeakLine(
                     task,
                     busy = task.offPeakTaskId in busyIds,
-                    onPause = { guarded(task.offPeakTaskId) { port.pauseOffPeak(task.offPeakTaskId); load() } },
-                    onContinue = { guarded(task.offPeakTaskId) { port.continueOffPeak(task.offPeakTaskId); load() } },
+                    onPause = { guarded(task.offPeakTaskId) { port.pauseOffPeak(task.offPeakTaskId); load(force = true); workflowsEpoch++ } },
+                    onContinue = { guarded(task.offPeakTaskId) { port.continueOffPeak(task.offPeakTaskId); load(force = true); workflowsEpoch++ } },
                     onCancel = { pendingCancel = task },
                 )
                 if (index != active.lastIndex) {
@@ -293,7 +319,7 @@ fun AutomationsSection(
                     onClick = {
                         val id = target.offPeakTaskId
                         pendingCancel = null
-                        guarded(id) { port.cancelOffPeak(id); load() }
+                        guarded(id) { port.cancelOffPeak(id); load(force = true); workflowsEpoch++ }
                     },
                     modifier = Modifier.testTag("offpeak_cancel_confirm"),
                 ) { Text(stringResource(R.string.offpeak_cancel_confirm_yes)) }
@@ -322,7 +348,7 @@ fun AutomationsSection(
                         false
                     }
                     if (!ok) notifier.show(offpeakCreateFailedCopy, long = true)
-                    load()
+                    load(force = true); workflowsEpoch++
                 }
             },
         )
@@ -346,7 +372,7 @@ fun AutomationsSection(
                                 false
                             }
                             if (!ok) notifier.show(offpeakDeleteFailedCopy, long = true)
-                            load()
+                            load(force = true); workflowsEpoch++
                         }
                     },
                     modifier = Modifier.testTag("offpeak_delete_confirm"),
@@ -392,7 +418,7 @@ fun AutomationsSection(
                         }
                     }
                     busy = false
-                    load()
+                    load(force = true); workflowsEpoch++
                 }
             },
         )
@@ -408,7 +434,7 @@ fun AutomationsSection(
                     onClick = {
                         val id = doomed.automationId
                         confirmDelete = null
-                        guarded(id) { port.delete(id); load() }
+                        guarded(id) { port.delete(id); load(force = true); workflowsEpoch++ }
                     },
                     enabled = doomed.automationId !in busyIds,
                 ) { Text(stringResource(R.string.automations_delete_confirm)) }

@@ -995,7 +995,14 @@ class ConversationViewModel(
         // A3.3: the run list follows the projection — every revision change re-reads it
         // (debounced), and a ticker keeps LIVE runs fresh between frames (status, not events).
         scope.launch {
-            state.map { it.sessionState?.revision }.distinctUntilChanged().debounce(400).collect {
+            // VC61-L5: the revision echo (config attach, control frames, queue edits)
+            // used to refetch BOTH workflow/plans RPCs on EVERY bump — x33 in the field
+            // census for 6 opens. Refetch only when the revision actually advanced past
+            // the last fetch; explicit verbs and the delta plane still refresh.
+            var lastFetchedRevision: Long? = null
+            state.map { it.sessionState?.revision }.distinctUntilChanged().debounce(400).collect { revision ->
+                if (revision != null && lastFetchedRevision != null && revision <= lastFetchedRevision!!) return@collect
+                if (revision != null) lastFetchedRevision = revision
                 refreshWorkflowRuns()
                 refreshPlans()
             }
