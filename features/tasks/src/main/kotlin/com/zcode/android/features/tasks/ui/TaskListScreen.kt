@@ -275,7 +275,7 @@ fun TaskListScreen(
                             searchOpen = !searchOpen
                             if (!searchOpen) onSearch("")
                         },
-                        modifier = Modifier.testTag("tasks_search_fab"),
+                        modifier = Modifier.size(48.dp).testTag("tasks_search_fab"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Search,
@@ -283,7 +283,7 @@ fun TaskListScreen(
                         )
                     }
                     ApprovalsBellAction(openApprovals, onOpenApprovals)
-                    IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("tasks_settings")) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.size(48.dp).testTag("tasks_settings")) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
                             contentDescription = stringResource(R.string.tasks_settings_a11y),
@@ -292,7 +292,7 @@ fun TaskListScreen(
                     // Phase 5A: the list-level management overflow (archived viewer, new group).
                     var moreOpen by remember { androidx.compose.runtime.mutableStateOf(false) }
                     androidx.compose.foundation.layout.Box {
-                        IconButton(onClick = { moreOpen = true }, modifier = Modifier.testTag("tasks_more")) {
+                        IconButton(onClick = { moreOpen = true }, modifier = Modifier.size(48.dp).testTag("tasks_more")) {
                             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.tasks_more_desc))
                         }
                         androidx.compose.material3.DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
