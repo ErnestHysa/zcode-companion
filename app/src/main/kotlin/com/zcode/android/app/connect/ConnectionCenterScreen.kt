@@ -40,6 +40,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.zcode.android.core.ui.components.ZCodeTopBar
 import com.zcode.android.core.ui.components.rememberZCodeTopBarScroll
+import com.zcode.android.core.ui.components.friendlyFaultMessage
+import com.zcode.android.core.ui.components.ZCodeButton
 
 /**
  * Connection center (§43.2-6.5; §18.3 "Connection center"): the §14.4.1 machine
@@ -216,7 +218,7 @@ fun ConnectionCenterScreen(
                                 )
                             is com.zcode.android.app.update.DownloadState.Failed ->
                                 Text(
-                                    text = stringResource(R.string.conn_update_failed, dl.detail),
+                                    text = updateFailureCopy(dl.detail),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.testTag("update_error"),
@@ -267,7 +269,7 @@ fun ConnectionCenterScreen(
                             )
                         is com.zcode.android.app.update.UpdateCheckState.Failed ->
                             Text(
-                                text = stringResource(R.string.conn_update_failed, updateState.detail),
+                                text = updateFailureCopy(updateState.detail),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.padding(top = 4.dp).testTag("update_error"),
@@ -285,7 +287,7 @@ fun ConnectionCenterScreen(
                                 )
                             is com.zcode.android.app.update.DownloadState.Failed ->
                                 Text(
-                                    text = stringResource(R.string.conn_update_failed, dl.detail),
+                                    text = updateFailureCopy(dl.detail),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.padding(top = 4.dp).testTag("update_error"),
@@ -411,7 +413,7 @@ fun ConnectionCenterScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                Button(
+                ZCodeButton(
                     onClick = onRepairPairing,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.padding(16.dp).testTag("connection_repair_pairing"),
@@ -493,4 +495,18 @@ private fun StateRow(phase: ConnectionPhase, meaning: String, active: Boolean) {
             )
         }
     }
+}
+
+/**
+ * VC61-S-05: the update failure copy. The controller emits stable tokens (or the
+ * downloader's raw detail); the raw exception strings never render — the tokens map
+ * to localized copy, everything else runs through the fault classifier.
+ */
+@Composable
+internal fun updateFailureCopy(detail: String): String = when (detail) {
+    com.zcode.android.app.update.AppUpdateController.DETAIL_CHECK_UNREACHABLE ->
+        stringResource(com.zcode.android.app.R.string.conn_update_failed_check)
+    com.zcode.android.app.update.AppUpdateController.DETAIL_INSTALL_HANDOFF ->
+        stringResource(com.zcode.android.app.R.string.conn_update_failed_install)
+    else -> stringResource(com.zcode.android.app.R.string.conn_update_failed, friendlyFaultMessage(detail))
 }

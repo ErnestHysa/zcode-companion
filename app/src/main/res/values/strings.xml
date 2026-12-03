@@ -25,6 +25,9 @@
     <string name="conn_update_progress">Downloading update… %1$s</string>
     <string name="conn_update_ready">Update downloaded — confirm the install to finish.</string>
     <string name="conn_update_failed">Update failed: %1$s</string>
+    <!-- VC61-S-05: typed update-failure copy (stable controller tokens; raw exceptions stay in the log ring). -->
+    <string name="conn_update_failed_check">Couldn\'t reach the update server. Try again later.</string>
+    <string name="conn_update_failed_install">Couldn\'t hand the update to the installer.</string>
     <string name="conn_last_refreshed">Last refreshed %1$s</string>
     <string name="conn_takeover_title">Another ZCode Remote page took over this connection</string>
     <string name="conn_takeover_body">Only one phone can be connected at a time. Reconnect to take over.</string>

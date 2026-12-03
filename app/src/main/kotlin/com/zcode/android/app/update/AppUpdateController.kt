@@ -80,7 +80,13 @@ class AppUpdateController(
         lastCheckAtMs = nowMs()
         scope.launch {
             val next = runCatching { checker.check(desktopVersion) }
-                .getOrElse { UpdateCheckState.Failed("${it.javaClass.simpleName}: ${it.message?.take(120)}") }
+                .getOrElse {
+                    // VC61-S-05: the raw exception reached the UI verbatim through
+                    // conn_update_failed — emit the stable token and keep the raw
+                    // throwable in the log ring only.
+                    log.warn("update.check_failed", "${it.javaClass.simpleName}: ${it.message?.take(120)}")
+                    UpdateCheckState.Failed(DETAIL_CHECK_UNREACHABLE)
+                }
             _check.value = next
             val stateLabel = when (next) {
                 UpdateCheckState.Idle -> "Idle"
@@ -122,7 +128,8 @@ class AppUpdateController(
             runCatching { installer(ready.apk) }
                 .onFailure {
                     log.warn("update.install_failed", "${it.javaClass.simpleName}: ${it.message?.take(120)}")
-                    _download.value = DownloadState.Failed("installer handoff failed: ${it.message?.take(120)}")
+                    // VC61-S-05: stable token for the UI copy (see DETAIL_INSTALL_HANDOFF).
+                    _download.value = DownloadState.Failed(DETAIL_INSTALL_HANDOFF)
                 }
             return
         }
@@ -138,7 +145,8 @@ class AppUpdateController(
                 runCatching { installer(result.apk) }
                     .onFailure {
                         log.warn("update.install_failed", "${it.javaClass.simpleName}: ${it.message?.take(120)}")
-                        _download.value = DownloadState.Failed("installer handoff failed: ${it.message?.take(120)}")
+                                                // VC61-S-05: stable token for the UI copy (see DETAIL_INSTALL_HANDOFF).
+                        _download.value = DownloadState.Failed(DETAIL_INSTALL_HANDOFF)
                     }
             } else if (result is DownloadState.Failed) {
                 log.warn("update.download_failed", result.detail)
@@ -148,6 +156,10 @@ class AppUpdateController(
 
     companion object {
         private const val MIN_INTERVAL_MS = 10 * 60_000L
+
+        /** VC61-S-05: stable detail tokens the UI maps to localized copy. */
+        const val DETAIL_CHECK_UNREACHABLE = "update-check-unreachable"
+        const val DETAIL_INSTALL_HANDOFF = "update-install-handoff"
 
         /** System notification channel for update availability (created lazily). */
         const val UPDATES_CHANNEL = "updates"

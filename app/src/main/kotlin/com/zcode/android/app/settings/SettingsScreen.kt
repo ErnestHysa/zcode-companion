@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.size
+import com.zcode.android.core.ui.components.friendlyFaultMessage
 
 /**
  * Basic Phase 6 settings (ui-ux 13): paired desktop identity, connection entry,
@@ -353,9 +354,9 @@ fun SettingsScreen(
                     updateState is com.zcode.android.app.update.UpdateCheckState.UpToDate ->
                         stringResource(R.string.settings_check_updates_latest)
                     updateState is com.zcode.android.app.update.UpdateCheckState.Failed ->
-                        stringResource(R.string.conn_update_failed, updateState.let { it as com.zcode.android.app.update.UpdateCheckState.Failed }.detail)
+                        updateFailureCopy(updateState.let { it as com.zcode.android.app.update.UpdateCheckState.Failed }.detail)
                     updateDownloading is com.zcode.android.app.update.DownloadState.Failed ->
-                        stringResource(R.string.conn_update_failed, updateDownloading.let { it as com.zcode.android.app.update.DownloadState.Failed }.detail.take(80))
+                        updateFailureCopy(updateDownloading.let { it as com.zcode.android.app.update.DownloadState.Failed }.detail.take(80))
                     else -> stringResource(R.string.settings_check_updates_sub)
                 },
                 tag = "settings_check_updates",
@@ -1838,4 +1839,18 @@ private fun SelfReportSection(container: AppContainer) {
             scope.launch { container.stores.preferencesRepository.update { p -> p.copy(mobileSelfReport = on) } }
         },
     )
+}
+
+/**
+ * VC61-S-05: the update failure copy. The controller emits stable tokens (or the
+ * downloader's raw detail); the raw exception strings never render — the tokens map
+ * to localized copy, everything else runs through the fault classifier.
+ */
+@Composable
+internal fun updateFailureCopy(detail: String): String = when (detail) {
+    com.zcode.android.app.update.AppUpdateController.DETAIL_CHECK_UNREACHABLE ->
+        stringResource(com.zcode.android.app.R.string.conn_update_failed_check)
+    com.zcode.android.app.update.AppUpdateController.DETAIL_INSTALL_HANDOFF ->
+        stringResource(com.zcode.android.app.R.string.conn_update_failed_install)
+    else -> stringResource(com.zcode.android.app.R.string.conn_update_failed, friendlyFaultMessage(detail))
 }
