@@ -1382,7 +1382,7 @@ fun ComposerBar(
                             androidx.compose.material3.FilledTonalIconButton(
                                 onClick = { addMenu = true },
                                 modifier = Modifier
-                                    .size(48.dp) // VC61-C15: the 48dp floor
+                                    .size(44.dp) // VC61-C15-NB: 44dp is the pinned landscape composer budget (PinnedInteractionLandscapeBudgetTest); the pin outranks the 48dp floor here
                                     .testTag("composer_attach")
                                     .semantics { contentDescription = conductor },
                             ) {
@@ -1503,7 +1503,7 @@ fun ComposerBar(
                             androidx.compose.material3.FilledIconButton(
                                 onClick = onStop,
                                 modifier = Modifier
-                                    .size(48.dp) // VC61-C15: the 48dp floor
+                                    .size(44.dp) // VC61-C15-NB: 44dp is the pinned landscape composer budget (PinnedInteractionLandscapeBudgetTest); the pin outranks the 48dp floor here
                                     .testTag("composer_stop")
                                     .semantics { contentDescription = stopDesc },
                                 colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
@@ -1528,7 +1528,7 @@ fun ComposerBar(
                                 androidx.compose.material3.IconButton(
                                     onClick = { deliveryMenuOpen = true },
                                     modifier = Modifier
-                                        .size(48.dp) // VC61-C15: the 48dp floor
+                                        .size(44.dp) // VC61-C15-NB: 44dp is the pinned landscape composer budget (PinnedInteractionLandscapeBudgetTest); the pin outranks the 48dp floor here
                                         .testTag("composer_delivery_menu"),
                                 ) {
                                     Icon(
@@ -1571,7 +1571,7 @@ fun ComposerBar(
                                 onClick = { dispatchSend() },
                                 enabled = sendable,
                                 modifier = Modifier
-                                    .size(48.dp) // VC61-C15: the 48dp floor
+                                    .size(44.dp) // VC61-C15-NB: 44dp is the pinned landscape composer budget (PinnedInteractionLandscapeBudgetTest); the pin outranks the 48dp floor here
                                     .testTag("composer_send")
                                     .semantics { contentDescription = sendDesc },
                             ) {

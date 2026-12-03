@@ -62,9 +62,11 @@ class TaskTokenUsageSheetUiTest {
         rule.onNodeWithText("Task tokens · 184320").assertExists()
         rule.onNodeWithTag("task_usage_toggle").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("in · 151000").assertExists()
-        rule.onNodeWithText("reasoning · 6400").assertExists()
-        rule.onNodeWithText("cache read · 48600").assertExists()
+        // VC61-C18: localized labels + the shared compact formatter (en locale:
+        // 151000 -> 151K, 6400 -> 6.4K, 48600 -> 48.6K).
+        rule.onNodeWithText("Input · 151K").assertExists()
+        rule.onNodeWithText("Reasoning · 6.4K").assertExists()
+        rule.onNodeWithText("Cache read · 48.6K").assertExists()
         rule.onNodeWithTag("task_usage_requests").assertExists()
         rule.onNodeWithText("model requests 37 · errors 1").assertExists()
         assertEquals("the read fires ONCE per sheet open", 1, reads)
