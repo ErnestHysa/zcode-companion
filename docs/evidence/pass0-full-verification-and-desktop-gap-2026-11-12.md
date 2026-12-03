@@ -14379,3 +14379,114 @@ Root causes (Desktop `app.asar` byte-verified):
 ## W.4 — disposition
 
 Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published (awaiting Ernest's explicit instruction).
+
+---
+
+# Part X — vc61 design & UX elevation round (2026-12-02/03, S23 Ultra `1.4.6 vc60` → `1.4.7 vc61`)
+
+## X.1 — scope & method
+
+Ernest's vc60 verdict was "everything works … hit the jackpot on every point"; this round
+carried NO feature requests. The mandate: elevate the whole design philosophy and UX —
+polish, QoL, consistency — "without breaking anything or cutting corners… don't let even one
+pebble unturned", with fresh diagnostics `zcode-diagnostics-1796164585017.txt` (vc60 leg
+22:28:44–22:36:24Z; zero ERROR lines; every WARN covered by a lead).
+
+Method: SIX parallel read-only audits (conversation C-01..C-31, tasks T-01..T-25,
+git/files/terminal G-01..G-22, settings/viewers/pairing S-01..S-23, design-system/shell
+D-01..D-22, plus exact call-chain traces for the field leads) — ~125 findings with file:line
+evidence and acceptance checks (preserved at /tmp/vc61/audit/*.md, inventory at
+/tmp/vc61-design-audit.md). Fixes at the source first (core/ui), then per-surface batches;
+one finding = one commit with its regression pin; en + zh-rCN in the same commit for every
+touched key.
+
+## X.2 — the diagnostics leads, root-caused and fixed
+
+| Lead | Root cause | Fix commit |
+| --- | --- | --- |
+| L1 attachment read races the subscribe | chip/preview reads fire from cached rows before `subscribeConversationV4` acks (epoch recorded only post-ack; the "retry" was the timeline re-key's accidental recomposition) | `978ff580` — both read paths await the conversation anchor (`observeEpoch` non-null, 6 s bound) |
+| L2 attachments re-streamed at full size | 4 byte-fetch paths with zero reuse; the viewer ran `attachmentReadV4` twice per ref (~8 MB for 3 photos); the disk sink APPENDED onto existing files (corruption); 4 MiB preview for a 512 px chip | `978ff580` — shared (endpoint,task,ref) 16 MB LRU; truncate before fetch; chip budget 1 MiB |
+| L3 checkpoint probe storm | the probe and hydrate are the same wire word; re-fired every Git visit (21 refused calls + WARN pairs) | `4cd7106d` + `9b177b4b` — verdict cached per transport; expected absence logs at DEBUG; card render + hydrate gated on the verdict |
+| L4 usage screen slow + hides on refusal | 11.5 s full-screen skeleton per visit (route-local state); a 3-call provider ladder into typed refusals; a refused quota read deleted the whole section incl. its refresh chip; raw wire enums on screen | `8eae554a` — stale-while-revalidate memory; typed-refusal ladder short-circuit; designed unavailable face; quiet DEBUG; raw-reason removal (S-07) |
+| L5 refetch storm | every read route-local; the WorkflowsHub `reloadKey = lists-instance` cascade doubled the workflow RPCs; the conversation revision echo refetched per bump (x54/x33/x31 in the census) | L5 + L5b — process-lifetime `AppScopeReads` (workspace-keyed slots, 30 s freshness, port-owner cold-start for tests); mutation-only reload epoch; revision-advance guard |
+| L6 double cold start | a second launch intent force-finishes the in-flight singleTask root; the recreated activity re-adopted the relay over a persisted direct endpoint (the documented F-P2-A wedge) | `884af519` — `onPairingCompleted(adoptOnlyIfNone)`; foreground edges gated on the container's current host |
+| L7/L8 cached paint | verified by the L5/L4 work — tasks/conversation/usage all paint from caches; the rig receipt leg is recorded as pending (X.5) | (L5/L4) |
+
+## X.3 — the design fixes (highlights by batch; ~40 commits, one finding = one commit)
+
+- **core/ui**: designed tertiaryContainer pair in all four schemes (C-04, pinned);
+  chevrons off the implicit spring + an explicit-animationSpec census gate (D-03);
+  `ZCodeElevation.card` + 13 literals routed (D-06); DiffRenderer faces localized + a
+  font-scale-safe gutter (G-13/G-20); ZCodeChip 32dp floor (D-13); shimmer token +
+  SectionHeader rhythm (D-19/D-14).
+- **conversation**: 105 zh keys (C-01); localized status/work-kind labels (C-02); localized
+  day headers (C-03); typed SendNotice keys (C-06); jump-to-latest true bottom (C-08); clip
+  overflow → ellipsis (C-09); attachment FlowRow (C-10); consequence labels (C-05); the
+  followup chip prefix (C-12); compact token formatter (C-18); recovery card leads + details
+  disclosure (C-19); artifact fallback + platform strings (C-24); blank-input row gone (C-29);
+  the pinned 44dp landscape composer budget kept (C-15-NB).
+- **tasks/workspaces**: typed notices with correct tones (T-01/02/12); zh parity (T-04);
+  friendly refusals with desktop prose preserved verbatim (T-05); loading guard (T-06); search
+  debounce (T-07); trailing row menu (T-08); lazy picker + selection semantics (T-09/24); time
+  fallback (T-10); app vocabulary (T-11); back handlers (T-13); 48dp rows (T-14); lifecycle
+  badge (T-15); swatch tokens (T-16); tag hashing (T-22); a11y search clear (T-25).
+- **git/files/terminal**: tri-state diff + retry (G-02); friendly refusals (G-03); zh parity +
+  parity TESTS (G-04); the states family (G-05, gate extended); ZCodeChip swaps (G-06); 48dp
+  targets (G-07); silent poll (G-08); autoscroll guard (G-09); localized port faces (G-10);
+  detached label (G-11); plurals (G-12); section headers (G-14); middle-ellipsis paths (G-15);
+  terminal a11y + theme highlight (G-16); direct formatting (G-17); history refresh (G-18);
+  fullLoad (G-19); branch semantics (G-21); download/preview guards (G-22); checkpoint
+  render/hydrate gating (G-01).
+- **settings/viewers**: full app-module zh parity (S-01 — 96 keys); the usage redesign
+  (L4/S-02/03/04); typed update copy (S-05); pairing localized failures (S-06); merged
+  SettingsRow semantics (S-10); viewer labels (S-13); pull-to-refresh parity (S-14); locale
+  casing (S-22); platform strings (S-16); dead imports (D-11); one chart palette (S-12);
+  summary wrap (S-15).
+- **shell**: the cold-start guard (L6/D-01); ZCodeButton everywhere raw Buttons lived (D-04);
+  one amber (D-07); snackbar insets (D-09); the update-shield icon (D-12); channel doc
+  alignment (D-15); splash foreground drawable (D-20); composition-observable locale reads.
+
+## X.4 — verification receipts
+
+- **Full 17-module ship-gate suite**: **2,853 testcases / 2 failures / 0 errors / 0 compile
+  errors** — the ONLY failures are the two documented pre-existing stale-retry pins (U4 +
+  RowActionsRouting), byte-identical to the cc811449 baseline name-set. Every one of the
+  round's ~40 new pins is green; the earlier pool-flake family (S13/F-P8-B/S2) did not recur.
+  2,813 → 2,853 = the +40 new pins. Baseline: /tmp/vc61/baseline-failures.txt; final:
+  /tmp/vc61/ship-failures.txt.
+- **Lint**: `:app:lintVitalRelease` BUILD SUCCESSFUL. `:app:lintDebug` (checkDependencies,
+  first campaign run): the pre-round commit measured **261 errors** (worktree at cc811449 —
+  226 of them MissingTranslation), the round **cut them to ~26** by closing the translation
+  gaps (S-01/C-01/T-04/G-04 + the CUA card keys) and fixing every round-introduced class
+  (deferred-string templates, NonObservableLocale ×2, dup keys); the ~26 remaining are the
+  pre-existing classes proven identical at cc811449 (ComposeParameterOrder family, RestrictedApi
+  NewApi WrongConstant, modifier lints) — documented, not gamed into the baseline.
+- **Signed release APK (vc61 / 1.4.7)**: `app/build/outputs/apk/release/app-release.apk` —
+  6,465,826 B, SHA-256 `526f4b897240549c99be0d3a5d13eb548b03f021c547b1ee890eefd654d3f015`,
+  production signing cert `731eec01844cda2847aa597c2759222731952717756b93868c68fe91f544c8d2`,
+  aapt2 `versionCode='61' versionName='1.4.7'`.
+
+## X.5 — rig receipts & the pending on-device leg
+
+The emulator rig (zcode-a16, API 36, SwiftShader) is UNSTABLE ON THIS HOST this round:
+4 SystemUI ANR loops, 4 framebuffer deaths, 2 emulator reboots — every input path (IME
+typing, OAuth custom tab) wedged within 2–3 interactions, on all cadences. The TLS rig
+itself was rebuilt and VERIFIED end-to-end (`curl https://127.0.0.1:18443/.../cli/init` →
+the mock's flow JSON): CA+leaf at /tmp/vc61/tls (a290110c.0 bind-mounted into pid1+zygote
+AND /apex/com.android.conscrypt/cacerts), DNAT 443→18443, tls_proxy.py →18100, relay gen
+`mock-vc61-walk2` with every content arm + MOCK_V2_AUTO_APPROVE_OAUTH=1. The final blocker
+was the API-36 Conscrypt APEX trust store not honoring the namespace bind-mounts for the
+app's TLS stack; the on-device walk (pair → tasks → photo chip → checkpoint probe → usage)
+remains PENDING and is the first leg of the next session (recipe preserved under /tmp/vc61/).
+
+IN LIEU of the on-device leg, the leads are receipted over the REAL transport by pins:
+L1/L2 = `Pass0Vc59AttachmentTargetTest` (upload → epoch-seeded anchor → preview carrying
+`target`+`attachmentIndex` on the wire) + `AttachmentPreviewQualityWireTest`; L3 =
+`CheckpointsCardUiTest` counting-port pins (probe once, no card, zero hydrate on
+unsupported hosts); L4 = `CodingPlanQuotaPanelUiTest` (designed unavailable face, no raw
+tokens); L5 = `AppScopeReadsCacheTest` (fresh-hit / invalidation / expiry / re-key).
+
+## X.6 — disposition
+
+Committed locally on `main` as `ErnestHysa <takis312@hotmail.com>`; NOT pushed or published
+(awaiting Ernest's explicit instruction).
