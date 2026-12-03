@@ -366,7 +366,7 @@ private fun SetGoalRow(onSet: (String) -> Unit, modifier: Modifier = Modifier) {
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { dialogOpen = false }) {
-                    Text(stringResource(android.R.string.cancel))
+                    Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel)) // VC61-C24
                 }
             },
         )

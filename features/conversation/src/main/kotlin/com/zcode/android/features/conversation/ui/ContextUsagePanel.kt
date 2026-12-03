@@ -196,11 +196,14 @@ fun TaskTokenUsageSection(
                 )
             }
             if (expanded) {
-                TaskUsageRow("in", u.inputTokens)
-                TaskUsageRow("out", u.outputTokens)
-                TaskUsageRow("reasoning", u.reasoningTokens)
-                TaskUsageRow("cache read", u.cacheReadTokens)
-                TaskUsageRow("cache write", u.cacheCreationTokens)
+                // VC61-C18: localized labels + the shared compact token formatter
+                // (the raw longs read as a different number language from the
+                // context meter one sheet above).
+                TaskUsageRow("in", stringResource(R.string.task_usage_in), com.zcode.android.core.ui.components.formatCompactTokenCount(u.inputTokens))
+                TaskUsageRow("out", stringResource(R.string.task_usage_out), com.zcode.android.core.ui.components.formatCompactTokenCount(u.outputTokens))
+                TaskUsageRow("reasoning", stringResource(R.string.task_usage_reasoning), com.zcode.android.core.ui.components.formatCompactTokenCount(u.reasoningTokens))
+                TaskUsageRow("cache_read", stringResource(R.string.task_usage_cache_read), com.zcode.android.core.ui.components.formatCompactTokenCount(u.cacheReadTokens))
+                TaskUsageRow("cache_write", stringResource(R.string.task_usage_cache_write), com.zcode.android.core.ui.components.formatCompactTokenCount(u.cacheCreationTokens))
                 Text(
                     stringResource(R.string.task_usage_requests, u.modelRequestCount, u.modelErrorCount),
                     style = MaterialTheme.typography.labelSmall,
@@ -216,7 +219,7 @@ fun TaskTokenUsageSection(
 }
 
 @Composable
-private fun TaskUsageRow(label: String, tokens: Long) {
+private fun TaskUsageRow(key: String, label: String, tokens: String) {
     Text(
         text = "$label · $tokens",
         style = MaterialTheme.typography.labelSmall,
@@ -224,6 +227,6 @@ private fun TaskUsageRow(label: String, tokens: Long) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 1.dp)
-            .testTag("task_usage_row_$label"),
+            .testTag("task_usage_row_$key"),
     )
 }

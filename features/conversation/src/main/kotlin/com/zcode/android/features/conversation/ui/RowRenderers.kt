@@ -551,11 +551,15 @@ fun ToolCard(
                     Spacer(Modifier.height(6.dp))
                 }
             }
-            MonospaceDetail(
-                label = stringResource(R.string.row_input),
-                content = row.inputText.ifBlank { "—" },
-                tag = "tool_input_${row.rowId}",
-            )
+            // VC61-C29: no labelled em-dash row for tools without input (the Output
+            // section already skips when absent).
+            if (row.inputText.isNotBlank()) {
+                MonospaceDetail(
+                    label = stringResource(R.string.row_input),
+                    content = row.inputText,
+                    tag = "tool_input_${row.rowId}",
+                )
+            }
             val full = fullOutput
             if (full != null) {
                 Spacer(Modifier.height(6.dp))
@@ -586,11 +590,22 @@ fun ToolCard(
             }
             row.error?.let { err ->
                 Spacer(Modifier.height(6.dp))
-                MonospaceDetail(label = stringResource(R.string.row_error), content = "${err.code}: ${err.message}".take(2_000))
-                // G66: the typed recovery actions ride the raw block (mobile-reachable
-                // subset — retry/switch-model/report + the two copies).
+                // VC61-C19: the typed recovery card LEADS — the raw desktop error block
+                // is no longer the first face of a failed tool (it stays one tap away
+                // for the copy actions, which need the raw text).
                 errorActions?.let { ea ->
                     ErrorRecoveryCard(code = err.code, message = err.message, actions = ea)
+                }
+                var rawErrorShown by rememberSaveable(row.rowId) { mutableStateOf(false) }
+                if (rawErrorShown) {
+                    MonospaceDetail(label = stringResource(R.string.row_error), content = "${err.code}: ${err.message}".take(2_000))
+                } else {
+                    androidx.compose.material3.TextButton(
+                        onClick = { rawErrorShown = true },
+                        modifier = Modifier.testTag("error_raw_details"),
+                    ) {
+                        Text(stringResource(R.string.error_raw_details))
+                    }
                 }
             }
         }

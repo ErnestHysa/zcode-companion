@@ -883,7 +883,10 @@ private fun Header(
                     config.mode,
                     config.model,
                     config.thought.takeIf { config.thoughtLevels.isNotEmpty() },
-                    (state.sessionState?.config?.followupMode ?: defaultFollowupMode)?.let { f -> "followup · $f" },
+                    (state.sessionState?.config?.followupMode ?: defaultFollowupMode)?.let { f ->
+                        // VC61-C12: one prefix source (the resource the queue chip uses).
+                        "${stringResource(R.string.followup_chip_prefix)}$f"
+                    },
                 ).joinToString(" · "),
                 testTag = "conv_session_config",
                 contentDescription = stringResource(com.zcode.android.features.conversation.R.string.mode_a11y, config.mode),
@@ -1696,7 +1699,7 @@ private fun TimelineRow(
                 )
             } else {
                 QuietMetaRow(
-                    label = row.displayName.ifBlank { "Artifact" },
+                    label = row.displayName.ifBlank { stringResource(R.string.artifact_fallback) }, // VC61-C24
                     detail = formatBytes(row.sizeBytes),
                 )
             }

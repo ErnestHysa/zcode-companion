@@ -1382,7 +1382,7 @@ fun ComposerBar(
                             androidx.compose.material3.FilledTonalIconButton(
                                 onClick = { addMenu = true },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp) // VC61-C15: the 48dp floor
                                     .testTag("composer_attach")
                                     .semantics { contentDescription = conductor },
                             ) {
@@ -1503,7 +1503,7 @@ fun ComposerBar(
                             androidx.compose.material3.FilledIconButton(
                                 onClick = onStop,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp) // VC61-C15: the 48dp floor
                                     .testTag("composer_stop")
                                     .semantics { contentDescription = stopDesc },
                                 colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
@@ -1528,7 +1528,7 @@ fun ComposerBar(
                                 androidx.compose.material3.IconButton(
                                     onClick = { deliveryMenuOpen = true },
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(48.dp) // VC61-C15: the 48dp floor
                                         .testTag("composer_delivery_menu"),
                                 ) {
                                     Icon(
@@ -1571,7 +1571,7 @@ fun ComposerBar(
                                 onClick = { dispatchSend() },
                                 enabled = sendable,
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp) // VC61-C15: the 48dp floor
                                     .testTag("composer_send")
                                     .semantics { contentDescription = sendDesc },
                             ) {
@@ -1745,7 +1745,7 @@ fun PendingCommandRecoveryBanner(
                 Text(stringResource(R.string.recovery_replay))
             }
             TextButton(onClick = { dismissedSet = pending.map { it.commandId }.toSet() }) {
-                Text(stringResource(android.R.string.cancel))
+                Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel)) // VC61-C24
             }
         }
     }

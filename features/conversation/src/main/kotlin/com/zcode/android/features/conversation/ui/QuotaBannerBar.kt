@@ -75,7 +75,7 @@ fun QuotaBannerBar(
             )
             if (!banner.exhausted) {
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("quota_banner_dismiss")) {
-                    Text(stringResource(android.R.string.cancel))
+                    Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel)) // VC61-C24
                 }
             }
         }

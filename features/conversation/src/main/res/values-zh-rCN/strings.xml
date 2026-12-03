@@ -513,6 +513,13 @@
     <string name="followup_guide_desc">回答会在您输入时作为引导提示出现。</string>
     <string name="config_followup_a11y">会话模式 %1$s，模型 %2$s，跟进方式 %3$s</string>
     <string name="task_usage_total">任务令牌 · %1$d</string>
+    <string name="task_usage_in">输入</string>
+    <string name="task_usage_out">输出</string>
+    <string name="task_usage_reasoning">推理</string>
+    <string name="task_usage_cache_read">缓存读取</string>
+    <string name="task_usage_cache_write">缓存写入</string>
+    <string name="error_raw_details">错误详情</string>
+    <string name="artifact_fallback">制品</string>
     <string name="task_usage_loading">加载中…</string>
     <string name="task_usage_requests">模型请求 %1$d 次 · 错误 %2$d 次</string>
     <string name="perm_desc_project">此项目中匹配的请求不再询问。</string>
