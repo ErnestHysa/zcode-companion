@@ -90,6 +90,20 @@ interface UsagePort {
 
 private val USAGE_RANGES = listOf("7d", "30d", "all")
 
+/**
+ * VC61-L4: process-level stale-while-revalidate memory for the usage surfaces. Both
+ * screens' results were route-local `remember` state — every visit re-queried from a
+ * blank screen (the field log: `getAppUsageStats` 11.5 s × 4 calls,
+ * `getEntitlementSnapshot` × 18 for 6 conversation opens). Keyed by range where the
+ * desktop's answer is range-scoped; the entitlement is single.
+ */
+internal object UsageMemory {
+    val appUsage = java.util.concurrent.ConcurrentHashMap<String, AppUsageSnapshot>()
+
+    @Volatile
+    var entitlement: com.zcode.android.domain.model.UsageEntitlement? = null
+}
+
 @Composable
 fun UsageScreen(
     port: UsagePort,
@@ -104,18 +118,30 @@ fun UsageScreen(
     val scope = rememberCoroutineScope()
 
     suspend fun loadNow(rangeKey: String) {
-        loading = true
+        // VC61-L4: a seeded snapshot keeps the screen painted while the refresh runs —
+        // the field log showed an 11.5 s getAppUsageStats rendering a full-screen
+        // skeleton on every visit because nothing survived the route change.
+        loading = snapshot == null
         error = null
         val result = port.appUsage(rangeKey)
-        snapshot = result.snapshot
-        error = result.error
+        snapshot = result.snapshot ?: snapshot
+        if (result.snapshot != null) UsageMemory.appUsage[rangeKey] = result.snapshot!!
+        error = if (result.snapshot == null) result.error else null
         loading = false
     }
 
     fun load(rangeKey: String) {
         scope.launch { loadNow(rangeKey) }
     }
-    LaunchedEffect(Unit) { loadNow(range) }
+    LaunchedEffect(Unit) {
+        // VC61-L4: stale-while-revalidate — paint the last known range instantly, then
+        // refresh in the background.
+        UsageMemory.appUsage[range]?.let { seed ->
+            snapshot = seed
+            loading = false
+        }
+        loadNow(range)
+    }
 
     val topBarScroll = rememberZCodeTopBarScroll()
     Scaffold(
@@ -147,42 +173,37 @@ fun UsageScreen(
             // padding — the second application opened a ~400px dead band under the top
             // bar that ALSO swallowed every drag started inside it (8 receipted
             // attempts, zero re-queries). All sibling viewers apply it exactly once.
-            Modifier.fillMaxSize(),
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
         ) {
-            if (loading && snapshot == null && error == null) {
-                LoadingSkeleton(Modifier.fillMaxSize().testTag("usage_loading"), rows = 4)
-                return@Column
+            // GAP-3 (ADR-020, v4-wire.md §13.1): the coding-plan quota meters sit above
+            // the app-usage sections. VC61-L4: they render even while the app-usage
+            // query is in flight — the field log showed an 11.5 s read blanking the
+            // WHOLE screen (quota + tabs included) behind a skeleton.
+            quotaPort?.let { qp ->
+                CodingPlanQuotaSection(port = qp, modifier = Modifier.padding(bottom = 8.dp))
             }
-            error?.let { message ->
-                ErrorState(
-                    title = stringResource(R.string.usage_error_title),
-                    message = friendlyFaultMessage(message),
-                    modifier = Modifier.fillMaxSize().testTag("usage_error"),
-                    onRetry = { load(range) },
-                    retryLabel = stringResource(R.string.usage_retry),
-                    retryTestTag = "usage_retry",
-                )
-                return@Column
-            }
+            RangeTabs(range = range, enabled = !loading, onSelect = { key ->
+                range = key
+                load(key)
+            })
             val current = snapshot
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-            ) {
-                // GAP-3 (ADR-020, v4-wire.md §13.1): the coding-plan quota meters
-                // sit above the app-usage sections — the desktop's own settings
-                // pairing (quota panel + usage dashboard on one surface). A failed
-                // read degrades to a HIDDEN section (the section's own contract).
-                quotaPort?.let { qp ->
-                    CodingPlanQuotaSection(port = qp, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                RangeTabs(range = range, enabled = !loading, onSelect = { key ->
-                    range = key
-                    load(key)
-                })
-                if (current == null || current.summary.totalTokens == 0L) {
+            val err = error
+            when {
+                loading && current == null && err == null ->
+                    LoadingSkeleton(Modifier.fillMaxWidth().testTag("usage_loading"), rows = 4)
+                err != null ->
+                    ErrorState(
+                        title = stringResource(R.string.usage_error_title),
+                        message = friendlyFaultMessage(err),
+                        modifier = Modifier.fillMaxWidth().testTag("usage_error"),
+                        onRetry = { load(range) },
+                        retryLabel = stringResource(R.string.usage_retry),
+                        retryTestTag = "usage_retry",
+                    )
+                current == null || current.summary.totalTokens == 0L ->
                     // Honest empty state (desktop UsageEmptyState, AppUsagePanel.tsx:71-97):
                     // zero activity renders an explicit empty card, never zeros-as-charts.
                     EmptyState(
@@ -190,26 +211,26 @@ fun UsageScreen(
                         message = stringResource(R.string.usage_empty_desc),
                         modifier = Modifier.testTag("usage_empty"),
                     )
-                    return@Column
+                else -> {
+                    SummaryStrip(current.summary)
+                    // I4+J9 (Phase 4E): cache-hit rate + call counts (the desktop's
+                    // settings.usage.* analytics) — the stat cards' honesty, now with
+                    // the model pie and the daily/model trend the desktop carries.
+                    CacheCallsSection(current.summary)
+                    if (current.heatmap.weeks.isNotEmpty()) HeatmapSection(current.heatmap)
+                    if (current.dailyModelUsage.isNotEmpty()) DailyModelTrendSection(current.dailyModelUsage)
+                    DailySection(current.dailyModelUsage, current.heatmap.maxTokens)
+                    if (current.models.isNotEmpty()) ModelPieSection(current.models)
+                    ModelsSection(current.models)
+                    ToolsSection(current.tools)
+                    // G20 (vc51): the coding-plan usage charts (the desktop's
+                    // CodingPlanUsageBarChart + CodingPlanUsageLineChart) — a stacked
+                    // per-day band per model + the totals line. The channel's honest
+                    // fault keeps the section hidden (its own contract).
+                    PlanUsageSection(port, range)
                 }
-                SummaryStrip(current.summary)
-                // I4+J9 (Phase 4E): cache-hit rate + call counts (the desktop's
-                // settings.usage.* analytics) — the stat cards' honesty, now with
-                // the model pie and the daily/model trend the desktop carries.
-                CacheCallsSection(current.summary)
-                if (current.heatmap.weeks.isNotEmpty()) HeatmapSection(current.heatmap)
-                if (current.dailyModelUsage.isNotEmpty()) DailyModelTrendSection(current.dailyModelUsage)
-                DailySection(current.dailyModelUsage, current.heatmap.maxTokens)
-                if (current.models.isNotEmpty()) ModelPieSection(current.models)
-                ModelsSection(current.models)
-                ToolsSection(current.tools)
-                // G20 (vc51): the coding-plan usage charts (the desktop's
-                // CodingPlanUsageBarChart + CodingPlanUsageLineChart) — a stacked
-                // per-day band per model + the totals line. The channel's honest
-                // fault keeps the section hidden (its own contract).
-                PlanUsageSection(port, range)
-                Spacer(Modifier.height(24.dp))
             }
+            Spacer(Modifier.height(24.dp))
         }
         }
     }
@@ -297,7 +318,9 @@ private fun SummaryCard(modifier: Modifier, label: String, value: String, valueT
                 value,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                // VC61-S-15: the value may wrap to two lines — at fontScale 2.0 the
+                // one-line clamp ellipsized the card's most important datum.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = valueTag?.let { Modifier.testTag(it) } ?: Modifier,
             )
@@ -550,12 +573,8 @@ private fun ModelPieSection(models: List<AppUsageSnapshot.ModelUsage>) {
     Column {
         SectionTitle(stringResource(R.string.usage_section_pie), tag = "usage_pie")
         val top = models.take(4)
-    val palette = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.secondary,
-        LocalZCodeColors.current.accent,
-        MaterialTheme.colorScheme.tertiary,
-    )
+    // VC61-S-12: the shared theme-role palette (see PlanUsageCharts.usageChartPalette).
+    val palette = usageChartPalette()
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
         androidx.compose.foundation.Canvas(modifier = Modifier.size(96.dp).testTag("usage_pie_canvas")) {
             val total = top.sumOf { it.totalTokens }.coerceAtLeast(1L)

@@ -29,6 +29,18 @@ import kotlinx.coroutines.CancellationException
  * the write half of these channels is Deferred scope and exists nowhere).
  */
 
+/**
+ * VC61-L4/S-03: a typed desktop verdict (a snake_case refusal like
+ * `no_bigmodel_api_key`, optionally behind the `fault.` prefix) is TERMINAL for the
+ * provider ladders — walking the remaining providers only produced the field's
+ * signature of three refused calls inside 1.3 s. Transient shapes (IO, timeouts,
+ * prose faults) still walk the ladder.
+ */
+internal fun isTypedRefusal(message: String?): Boolean {
+    val m = message?.trim()?.removePrefix("fault.") ?: return false
+    return Regex("^[a-z][a-z0-9_]*$").matches(m)
+}
+
 class DefaultUsagePort(
     private val hub: ConnectionHub,
 ) : UsagePort {
@@ -44,7 +56,10 @@ class DefaultUsagePort(
                 tools.codingPlanUsage(range, timeZone, providerId, access)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // VC61-L4: expected refusals are DEBUG facts, not silent drops.
+                hub.log.debug("usageport.planUsage", "provider refused: ${e.message?.take(120)}")
+                if (isTypedRefusal(e.message)) return null // terminal verdict — no ladder
                 null
             }
             if (snap != null) return snap
@@ -54,7 +69,7 @@ class DefaultUsagePort(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("usageport.planUsage", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.debug("usageport.planUsage", "bare request refused: ${e.message?.take(120)}")
             null // the section hides (its honest-fault contract)
         }
     }
@@ -525,12 +540,14 @@ class DefaultCodingPlanPort(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("codingplanport.entitlement", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            hub.log.debug("codingplanport.entitlement", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
             CodingPlanPort.Snapshot(null, e.message ?: "the coding-plan quota is unavailable on this connection")
         }
         val zaiDead = zai.entitlement == null ||
             zai.entitlement.limits.isEmpty() && zai.entitlement.remainingCount == null
         if (!zaiDead) return zai
+        // VC61-L4/S-03: a typed verdict on the first provider is terminal — no twin.
+        if (zai.entitlement == null && isTypedRefusal(zai.error)) return zai
         // bigmodel twin (the desktop footer queries both families and shows the
         // one that answers).
         return try {

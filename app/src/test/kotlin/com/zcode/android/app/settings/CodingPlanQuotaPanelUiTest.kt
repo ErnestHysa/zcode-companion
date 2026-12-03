@@ -165,18 +165,22 @@ class CodingPlanQuotaPanelUiTest {
     fun noPlanPayload_rendersUnavailableFace_notMeters() {
         setContent(fakePort(fixtureEntitlement("entitlement-no-plan")))
         rule.onNodeWithTag("quota_unavailable").assertExists()
-        // the wire's unavailableReason renders verbatim
+        // VC61-S-07: the raw wire token no longer renders — the known reason maps to
+        // the localized no-plan copy (the generic face covers unknown reasons).
         val text = renderedText("quota_unavailable")
-        assertEquals(true, "no_plan" in text)
+        assertEquals(false, "no_plan" in text)
         rule.onAllNodesWithTag("quota_meter_fiveHour").assertCountEquals(0)
     }
 
     @Test
-    fun channelFailure_degradesToHiddenPanel() {
-        // roadmap accept: "channel absence/teardown degrades to a hidden panel"
+    fun channelFailure_rendersTheDesignedUnavailableFace() {
+        // VC61-L4/S-04: the old hidden-panel contract deleted the whole section
+        // INCLUDING its only recovery affordance (the refresh chip). The refused read
+        // now keeps the section visible with the generic unavailable face.
         setContent(fakePort(null, error = "fault.channel.refused:usage-stats"))
-        rule.onAllNodesWithTag("quota_section").assertCountEquals(0)
-        rule.onAllNodesWithTag("quota_unavailable").assertCountEquals(0)
+        rule.onNodeWithTag("quota_section").assertExists()
+        rule.onNodeWithTag("quota_unavailable").assertExists()
+        rule.onAllNodesWithTag("quota_meter_fiveHour").assertCountEquals(0)
     }
 
     @Test

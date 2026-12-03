@@ -183,13 +183,28 @@ fun CodingPlanQuotaSection(
     fun load() {
         scope.launch {
             val result = port.entitlement()
-            entitlement = result.entitlement
-            error = result.error
+            // VC61-L4: a refused refresh never blanks a seeded panel — the meters stay
+            // and the user can pull the refresh chip again.
+            if (result.entitlement != null) {
+                entitlement = result.entitlement
+                UsageMemory.entitlement = result.entitlement
+                error = null
+                result.entitlement?.let { refreshResets(it) }
+            } else if (entitlement == null) {
+                error = result.error
+            }
             loaded = true
-            result.entitlement?.let { refreshResets(it) }
         }
     }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) {
+        // VC61-L4: stale-while-revalidate — paint the last known entitlement instantly,
+        // then refresh in the background.
+        UsageMemory.entitlement?.let { seed ->
+            entitlement = seed
+            loaded = true
+        }
+        load()
+    }
 
     fun confirmReset(window: ResettableWindow) {
         val ent = entitlement ?: return
@@ -238,12 +253,6 @@ fun CodingPlanQuotaSection(
         }
     }
 
-    // Hidden panel: a failed/absent read (channel refused, teardown, transport
-    // down) renders NOTHING — the §13.3 "Hidden" fallback, desktop null-state parity.
-    if (loaded && entitlement == null && error != null) {
-        return
-    }
-
     val current = entitlement
     Column(modifier = modifier.fillMaxWidth().testTag(TAG_SECTION)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,6 +283,17 @@ fun CodingPlanQuotaSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // VC61-L4/S-04: a refused read keeps the section VISIBLE with a designed
+            // face (title + refresh + muted line) — the old hidden `return` deleted
+            // the whole section including its only recovery affordance.
+            loaded && current == null && error != null ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag(TAG_UNAVAILABLE)) {
+                    Text(
+                        stringResource(R.string.quota_unavailable_generic),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             isUnavailableFace(current) -> UnavailableFace(current!!, onRefresh = { load() })
             else -> QuotaMeterList(
                 entitlement = current!!,
@@ -335,14 +355,9 @@ private fun UnavailableFace(e: UsageEntitlement, onRefresh: () -> Unit) {
                 )
             }
         }
-        // §9 raw-enum policy: the wire's unavailableReason displays verbatim.
-        e.unavailableReason?.let { reason ->
-            Text(
-                reason,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-        }
+        // VC61-S-07: the raw wire `unavailableReason` no longer renders verbatim — the
+        // known reasons map above and the generic covers the rest; the raw token stays
+        // in the diagnostics ring only.
     }
 }
 
