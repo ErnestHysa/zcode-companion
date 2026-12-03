@@ -127,6 +127,7 @@ import kotlinx.coroutines.launch
 private val YouBubbleRadius = ZCodeRadius.xl
 private val ToolCardRadius = ZCodeRadius.lg
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun YouBlock(
     text: String,
@@ -205,7 +206,11 @@ fun YouBlock(
                 // once through the attachment-read channel; other files as named chips).
                 if (attachments.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    // VC61-C10: wrap multi-attachment rows instead of clipping past 360dp.
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                    ) {
                         for (att in attachments) {
                             AttachmentView(
                                 att = att,

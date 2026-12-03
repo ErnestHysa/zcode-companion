@@ -63,4 +63,45 @@ class YouAttachmentLayoutTest {
                 "(text=$textBounds attachment=$attBounds)",
         )
     }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun `VC61-C10 three image attachments wrap within 360dp viewport without clipping`() {
+        val attachments = listOf("r1", "r2", "r3").map { ref ->
+            ConversationRow.UserInput.AttachmentMeta(
+                ref = ref,
+                fileName = "$ref.png",
+                mime = "image/png",
+                bytes = 64,
+                previewRef = null,
+            )
+        }
+        rule.setContent {
+            ZCodeTheme {
+                YouBlock(
+                    text = "three screenshots",
+                    createdAtMs = null,
+                    attachments = attachments,
+                    loadAttachment = { null },
+                )
+            }
+        }
+        rule.waitForIdle()
+        val viewportPx = 360f * rule.density.density + 1f
+        val bounds = listOf("r1", "r2", "r3").map { ref ->
+            rule.onAllNodesWithTag("row_attachment_$ref", useUnmergedTree = true)[0]
+                .fetchSemanticsNode().boundsInRoot
+        }
+        for ((i, b) in bounds.withIndex()) {
+            assertTrue(
+                b.right <= viewportPx && b.width > 0f && b.height > 0f,
+                "attachment ${i + 1} right=${b.right} must stay inside 360dp viewport ($viewportPx)",
+            )
+        }
+        // Third 132dp chip must wrap onto a second line rather than overflow horizontally.
+        assertTrue(
+            bounds[2].top >= bounds[0].bottom - 1f,
+            "third attachment must wrap below the first row (b0=${bounds[0]}, b2=${bounds[2]})",
+        )
+    }
 }
