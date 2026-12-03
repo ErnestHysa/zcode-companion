@@ -207,7 +207,14 @@ class DefaultGitPort(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            hub.log.warn("gitport.checkpointList", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            // VC61-L3: the expected "Method not found" absence on 3.18.1-class hosts is a
+            // DEBUG fact, not a warning — the WARN pair polluted every diagnostics export.
+            val expected = e.message.orEmpty().contains("Method not found")
+            if (expected) {
+                hub.log.debug("gitport.checkpointList", "no checkpoint channel: ${e.message?.take(120)}")
+            } else {
+                hub.log.warn("gitport.checkpointList", "${e.javaClass.simpleName}: ${e.message?.take(120)}")
+            }
             emptyList()
         }
     }
@@ -216,9 +223,20 @@ class DefaultGitPort(
      * F-VC59-C: Desktop 3.18.1 has NO checkpoint channel (`Method not found:
      * listCheckpoints`) — the Git card hides instead of showing a dead Create button.
      */
+    /**
+     * VC61-L3: the verdict is cached per transport instance — the field log fired the
+     * probe (plus the identically-named hydrate) on EVERY Git visit: 21 refused calls
+     * and WARN pairs in one session. Keying by the transport auto-invalidates on
+     * reconnect (a new transport object is a new key — the same convention
+     * GitCheckpointClient's per-transport construction already relies on).
+     */
+    private val checkpointSupport = java.util.concurrent.ConcurrentHashMap<Any, Boolean>()
+
     override suspend fun checkpointsSupported(): Boolean {
         val wp = workspacePath() ?: return false
-        return try {
+        val transport = hub.activeTransport()
+        checkpointSupport[transport]?.let { return it }
+        val verdict = try {
             checkpoints().listCheckpoints(wp)
             true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -226,6 +244,8 @@ class DefaultGitPort(
         } catch (e: Exception) {
             !e.message.orEmpty().contains("Method not found")
         }
+        checkpointSupport[transport] = verdict
+        return verdict
     }
 
     override suspend fun diffCheckpoints(fromCheckpointId: String, toCheckpointId: String): com.zcode.android.domain.model.CheckpointDiff? {
