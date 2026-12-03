@@ -310,8 +310,8 @@
     <string name="style_source_builtin">Built-in</string>
     <string name="style_source_custom">Custom</string>
     <string name="bot_state_off">off</string>
-    <string name="viewer_detail_id">ID</string>
     <string name="cua_probe_granted_failed">Granted (probe failed)</string>
+    <string name="viewer_detail_bot_id">ID</string>
     <string name="settings_active_endpoint_a11y">Active endpoint</string>
     <string name="usage_heatmap_legend_less">Less</string>
     <string name="usage_heatmap_legend_more">More</string>

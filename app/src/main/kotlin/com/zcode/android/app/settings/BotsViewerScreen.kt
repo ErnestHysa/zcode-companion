@@ -113,7 +113,7 @@ fun BotsViewerScreen(
                                 tag = "bot_detail_sheet",
                                 fields = buildList {
                                     if (bot.displayName != null) {
-                                        add(ViewerDetailField(stringResource(R.string.viewer_detail_id), bot.botId)) // VC61-S-13
+                                        add(ViewerDetailField(stringResource(R.string.viewer_detail_bot_id), bot.botId)) // VC61-S-13
                                     }
                                     add(ViewerDetailField(stringResource(R.string.viewer_detail_provider), bot.provider))
                                     add(ViewerDetailField(stringResource(R.string.viewer_detail_mode), bot.mode))

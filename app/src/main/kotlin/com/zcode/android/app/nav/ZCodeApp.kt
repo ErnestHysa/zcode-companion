@@ -751,6 +751,7 @@ private fun TasksRoute(
     // F-P40-B: the three workspace-manager pref writes run on the PROCESS-LIFETIME
     // stores scope — never the composition scope (a write in flight dies silently
     // when the composition leaves; WorkspacePreferenceWriter carries the receipts).
+    val appContext = androidx.compose.ui.platform.LocalContext.current // VC61-T-05: fault-classified refusal copy
     val workspacePrefs = androidx.compose.runtime.remember {
         WorkspacePreferenceWriter(container.stores.preferencesRepository, container.stores.appScope)
     }
@@ -883,7 +884,7 @@ private fun TasksRoute(
                     notifier.show(startedCopy)
                     onOpenTaskId(taskId)
                 } else {
-                    notifier.show(refusedCopy.format(result.reasonCode ?: result.outcome.name.lowercase()), long = true)
+                    notifier.show(refusedCopy.format(com.zcode.android.core.ui.components.friendlyFaultMessage(appContext, result.reasonCode)), long = true)
                 }
             }
         },

@@ -188,7 +188,16 @@ fun TerminalScreen(
                 )
             }
             state is TerminalPort.TerminalState.Idle -> StateCard(stringResource(R.string.terminal_not_attached), retry = { scope.launch { port.attach() } }, retryLabel = stringResource(R.string.terminal_attach))
-            state is TerminalPort.TerminalState.Attaching -> StateCard(stringResource(R.string.terminal_attaching))
+            state is TerminalPort.TerminalState.Attaching -> Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                // VC61-G-05: the shared skeleton is the attaching face (§18.3 skeletons
+                // over spinners) with the attaching line kept for TalkBack.
+                com.zcode.android.core.ui.components.LoadingSkeleton(Modifier.testTag("terminal_loading"), rows = 3)
+                Text(
+                    stringResource(R.string.terminal_attaching),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             else -> {
                 val lineA11y = stringResource(R.string.terminal_line_a11y)
                 if (searchMode) {

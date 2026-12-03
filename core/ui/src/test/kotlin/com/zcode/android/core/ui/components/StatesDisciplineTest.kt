@@ -40,6 +40,10 @@ class StatesDisciplineTest {
             "app/src/main/kotlin/com/zcode/android/app/settings/SkillsViewerScreen.kt",
             "app/src/main/kotlin/com/zcode/android/app/settings/McpViewerScreen.kt",
             "app/src/main/kotlin/com/zcode/android/app/settings/UsageScreen.kt",
+            // VC61-G-05: the git/files/terminal screens adopt the shared state family.
+            "features/git/src/main/kotlin/com/zcode/android/features/git/ui/GitScreen.kt",
+            "features/files/src/main/kotlin/com/zcode/android/features/files/ui/FilesScreen.kt",
+            "features/terminal/src/main/kotlin/com/zcode/android/features/terminal/ui/TerminalScreen.kt",
         )
         val missing = viewers.flatMap { v ->
             val s = File(root, v).readText()
