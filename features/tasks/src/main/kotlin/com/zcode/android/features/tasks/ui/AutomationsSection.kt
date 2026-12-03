@@ -61,6 +61,25 @@ import kotlinx.coroutines.launch
  * open-session-from-run, delete run) and a Run-Now that LANDS its result (busy state,
  * queued/duplicate/failed notice, double-tap guard — B2.11's fire-and-forget is gone).
  */
+/**
+ * VC61-T-05 correction (OffPeakLongTail regression): the failure fields carry the
+ * DESKTOP's own refusal prose ("quota exhausted") which IS user-facing copy —
+ * rendering it through the fault classifier erased real content into a generic
+ * desktop-error line. Transport-shaped strings still classify; desktop prose renders
+ * verbatim.
+ */
+@Composable
+internal fun desktopReasonOrFriendly(raw: String?): String {
+    val r = raw ?: return ""
+    val lower = r.lowercase()
+    val transportShaped = lower.startsWith("fault.") ||
+        lower.contains("timed out") || lower.contains("timeout") ||
+        lower.contains("channel closed") || lower.contains("outbound sink") ||
+        lower.contains("socket") || lower.contains("disconnected") ||
+        lower.contains("unreachable") || lower.contains("connection_error")
+    return if (transportShaped) friendlyFaultMessage(r) else r
+}
+
 @Composable
 fun AutomationsSection(
     port: AutomationsPort,
@@ -111,6 +130,7 @@ fun AutomationsSection(
     fun workspaceKeyFor(): String = lists?.automations?.firstOrNull()?.workspaceKey ?: "active"
 
     suspend fun load(force: Boolean = false) {
+        AppScopeReads.resetFor(port)
         // VC61-L5: instant paint from the process cache, then a background-fresh fetch;
         // a fresh-enough cache skips the wire on passive re-entry (pull-to-refresh and
         // mutation write-throughs always re-fetch via load(force = true)).
@@ -506,7 +526,7 @@ private fun AutomationLine(
             }
             a.lastError?.takeIf { it.isNotBlank() }?.let { err ->
                 Text(
-                    stringResource(R.string.automation_last_error, friendlyFaultMessage(err)),
+                    stringResource(R.string.automation_last_error, desktopReasonOrFriendly(err)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 1,
@@ -629,7 +649,7 @@ private fun AutomationRunsSheet(
             when {
                 r == null -> Text(stringResource(R.string.automations_loading), style = MaterialTheme.typography.bodySmall)
                 r.error != null -> Text(
-                    friendlyFaultMessage(r.error),
+                    desktopReasonOrFriendly(r.error),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("automation_runs_error"),
@@ -744,7 +764,7 @@ private fun OffPeakLine(
             val failureReason = t.failureReason
             if (!failureReason.isNullOrBlank()) {
                 Text(
-                    friendlyFaultMessage(failureReason),
+                    desktopReasonOrFriendly(failureReason),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,

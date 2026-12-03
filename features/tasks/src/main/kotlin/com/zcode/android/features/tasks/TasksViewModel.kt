@@ -528,6 +528,7 @@ class TasksViewModel(private val port: TasksPort, private val scope: CoroutineSc
     /** Refresh the custom-group structure (null = plain workspace sections). */
     fun loadGroups() {
         scope.launch {
+            AppScopeReads.resetFor(port)
             // VC61-L5: instant paint from the process cache; a fresh-enough cache also
             // skips the wire (mutations and explicit refreshes always re-fetch). The
             // grouped view spans the whole endpoint (no workspace key in its shape).

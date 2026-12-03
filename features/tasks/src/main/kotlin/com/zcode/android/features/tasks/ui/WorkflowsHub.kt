@@ -98,6 +98,7 @@ fun WorkflowsHub(
     val managementRefusedFmt = stringResource(R.string.workflow_management_refused, "%1\$s")
     LaunchedEffect(port, reloadKey, connected) {
         if (!connected) return@LaunchedEffect
+        AppScopeReads.resetFor(port)
         // VC61-L5: paint the process cache instantly, then refresh; a fresh-enough
         // cache skips the wire on passive re-entry (reload() after a mutation always
         // re-fetches and writes through).

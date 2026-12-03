@@ -14,6 +14,7 @@ import com.zcode.android.features.tasks.port.TasksPort
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -136,6 +137,8 @@ class Pass0Phase3SearchPageVmTest {
         val port = SearchPort()
         val vm = TasksViewModel(port, backgroundScope)
         vm.search("synthetic")
+        // VC61-T07: the query debounces 250ms — advance the virtual clock past it.
+        advanceTimeBy(251)
         runCurrent()
         assertEquals(listOf(20), port.limits)
         assertEquals(20, vm.state.value.searchResults.size)

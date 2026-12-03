@@ -17,6 +17,22 @@ import com.zcode.android.features.tasks.port.AutomationsPort
  * shape — a switch invalidates by key mismatch.
  */
 internal object AppScopeReads {
+    /**
+     * The owning port instance. A DIFFERENT port (app restart is impossible here —
+     * this is the test seam: every test fake is a fresh instance) automatically
+     * invalidates every slot, so per-test fakes never see a previous test's cache.
+     */
+    @Volatile var owner: Any? = null
+
+    fun resetFor(newOwner: Any) {
+        if (owner !== newOwner) {
+            owner = newOwner
+            lists = null; listsAtMs = 0L; listsWorkspaceKey = null
+            workflowsList = null; workflowRuns = null; workflowsAtMs = 0L; workflowsWorkspaceKey = null
+            groups = null; groupsAtMs = 0L; groupsWorkspaceKey = null
+        }
+    }
+
     @Volatile var listsWorkspaceKey: String? = null
     @Volatile var lists: AutomationsPort.Lists? = null
     @Volatile var listsAtMs: Long = 0L
