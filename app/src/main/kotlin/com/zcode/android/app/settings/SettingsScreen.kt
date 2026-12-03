@@ -1445,7 +1445,7 @@ private fun AppearanceSection(container: AppContainer) {
             confirmButton = {},
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { modePickerOpen = false }) {
-                    Text(stringResource(android.R.string.cancel))
+                    Text(stringResource(com.zcode.android.core.ui.R.string.action_cancel)) // VC61-S-16
                 }
             },
         )

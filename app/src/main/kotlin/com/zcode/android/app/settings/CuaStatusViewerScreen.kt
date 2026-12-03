@@ -188,7 +188,7 @@ private fun ProbeField(label: String, granted: Boolean, probeOk: Boolean?) {
         )
         Text(
             text = when {
-                granted && probeOk != null && !probeOk -> "granted (probe failed)"
+                granted && probeOk != null && !probeOk -> stringResource(R.string.cua_probe_granted_failed), // VC61-S-13
                 granted -> "✓"
                 else -> "✗"
             },

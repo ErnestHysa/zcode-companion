@@ -306,6 +306,12 @@
     <string name="settings_check_updates_found">Update %1$s is available — tap Update now below</string>
     <string name="settings_check_updates_latest">You are on the latest build</string>
     <string name="settings_row_open_a11y">Open</string>
+    <!-- VC61-S-13: viewer label copy (was hardcoded Kotlin literals). -->
+    <string name="style_source_builtin">Built-in</string>
+    <string name="style_source_custom">Custom</string>
+    <string name="bot_state_off">off</string>
+    <string name="viewer_detail_id">ID</string>
+    <string name="cua_probe_granted_failed">Granted (probe failed)</string>
     <string name="settings_active_endpoint_a11y">Active endpoint</string>
     <string name="usage_heatmap_legend_less">Less</string>
     <string name="usage_heatmap_legend_more">More</string>

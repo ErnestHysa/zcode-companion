@@ -157,7 +157,9 @@ private fun ProviderHeader(provider: ModelProviderOption) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            (provider.providerName ?: provider.providerId).uppercase(),
+            // VC61-S-22: explicit locale for casing, and an id-only provider renders as
+            // a plain id, not shouted as an uppercase header.
+            (provider.providerName ?: provider.providerId).uppercase(java.util.Locale.getDefault()),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

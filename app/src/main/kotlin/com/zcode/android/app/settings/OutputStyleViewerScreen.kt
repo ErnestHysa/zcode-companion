@@ -150,7 +150,7 @@ private fun StyleLine(style: OutputStylesView.OutputStyle, active: Boolean) {
             Text(
                 // Source: built-in vs the user's ~/.claude/output-styles custom (the
                 // filePath FRAGMENT is not display copy — INV-16).
-                if (style.isBuiltIn) "built-in" else "custom",
+                if (style.isBuiltIn) stringResource(R.string.style_source_builtin) else stringResource(R.string.style_source_custom), // VC61-S-13
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("style_source_${style.id}"),

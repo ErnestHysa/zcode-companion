@@ -269,6 +269,11 @@
     <string name="settings_check_updates_found">有可用更新 %1$s — 请点击下方的立即更新</string>
     <string name="settings_check_updates_latest">已是最新版本</string>
     <string name="settings_row_open_a11y">打开</string>
+    <string name="style_source_builtin">内置</string>
+    <string name="style_source_custom">自定义</string>
+    <string name="bot_state_off">关闭</string>
+    <string name="viewer_detail_id">ID</string>
+    <string name="cua_probe_granted_failed">已授权（探测失败）</string>
     <string name="settings_active_endpoint_a11y">当前端点</string>
     <string name="usage_heatmap_legend_less">少</string>
     <string name="usage_heatmap_legend_more">多</string>

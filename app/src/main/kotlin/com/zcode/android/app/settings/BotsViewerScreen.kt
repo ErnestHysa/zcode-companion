@@ -113,7 +113,7 @@ fun BotsViewerScreen(
                                 tag = "bot_detail_sheet",
                                 fields = buildList {
                                     if (bot.displayName != null) {
-                                        add(ViewerDetailField("ID", bot.botId))
+                                        add(ViewerDetailField(stringResource(R.string.viewer_detail_id), bot.botId)) // VC61-S-13
                                     }
                                     add(ViewerDetailField(stringResource(R.string.viewer_detail_provider), bot.provider))
                                     add(ViewerDetailField(stringResource(R.string.viewer_detail_mode), bot.mode))
@@ -199,7 +199,7 @@ private fun BotLine(bot: com.zcode.android.domain.model.SlashCatalogExtras.BotEn
                     .testTag("bot_state_badge_${bot.botId}"),
             ) {
                 Text(
-                    bot.mode + if (bot.enabled) "" else " · off",
+                    bot.mode + if (bot.enabled) "" else stringResource(R.string.bot_state_off), // VC61-S-13
                     style = MaterialTheme.typography.labelSmall,
                     color = if (bot.enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
