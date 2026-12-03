@@ -1220,14 +1220,14 @@ private fun NotificationsSection(container: AppContainer) {
     // (BiometricPrompt with the DEVICE_CREDENTIAL fallback; the injected seam is
     // the unit-test pin); a refused/absent confirm FAILS CLOSED. OFF never prompts.
     val credentialConfirm = container.terminalInputCredentialConfirm
+    // VC61: the deferred-prompt title resolves in composition (LocalContext.getString
+    // inside the coroutine is the flagged pattern).
+    val terminalInputConfirmCopy = stringResource(R.string.settings_terminal_input_confirm_title)
     SwitchRow(
         title = stringResource(R.string.settings_terminal_input_opt_in),
         subtitle = stringResource(R.string.settings_terminal_input_opt_in_sub),
         tag = "settings_terminal_input_opt_in",
         checked = prefs.terminalInputOptIn,
-        // VC61: the deferred-prompt title resolves in composition (LocalContext.getString
-        // inside the coroutine is the flagged pattern).
-        val terminalInputConfirmCopy = stringResource(R.string.settings_terminal_input_confirm_title)
         onToggle = { want ->
             scope.launch {
                 if (want) {

@@ -1113,8 +1113,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.TimelineBody(
     val nonBlankStreamingKeys = state.streaming.filterValues { it.isNotBlank() }.keys
     val todayLabel = stringResource(R.string.day_today)
     val yesterdayLabel = stringResource(R.string.day_yesterday)
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let {
-        if (!it.isEmpty) it[0] else java.util.Locale.getDefault()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val locale = remember(configuration) {
+        configuration.locales.let { if (!it.isEmpty) it[0] else java.util.Locale.getDefault() }
     }
     androidx.compose.runtime.key(state.rows.size) {
         SectionBoundary(

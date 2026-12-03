@@ -61,6 +61,10 @@ fun ProvidersViewerScreen(
 ) {
     var loading by remember { mutableStateOf(true) }
     var result by remember { mutableStateOf<ProvidersPort.Result?>(null) }
+    // VC61-S-22: composition-observable locale (the lint's NonObservableLocale).
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let {
+        if (!it.isEmpty) it[0] else java.util.Locale.getDefault()
+    }
     // G103: the detail tier — a tap on a MODEL row opens its read-only sheet.
     var detailModel by remember { mutableStateOf<Pair<String, com.zcode.android.domain.model.ModelOption>?>(null) }
     val scope = rememberCoroutineScope()
@@ -148,6 +152,10 @@ fun ProvidersViewerScreen(
 
 @Composable
 private fun ProviderHeader(provider: ModelProviderOption) {
+    // VC61-S-22: composition-observable locale (the lint's NonObservableLocale).
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let {
+        if (!it.isEmpty) it[0] else java.util.Locale.getDefault()
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -159,7 +167,7 @@ private fun ProviderHeader(provider: ModelProviderOption) {
         Text(
             // VC61-S-22: explicit locale for casing, and an id-only provider renders as
             // a plain id, not shouted as an uppercase header.
-            (provider.providerName ?: provider.providerId).uppercase(java.util.Locale.getDefault()),
+            (provider.providerName ?: provider.providerId).uppercase(locale),
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
