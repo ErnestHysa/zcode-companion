@@ -50,6 +50,10 @@ internal fun PlanUsageSection(port: UsagePort, range: String) {
     val current = snapshot ?: return
     if (current.xTime.isEmpty() || current.models.isEmpty()) return
 
+    // VC61-S-12: the shared theme-role chart palette (one source with ModelPieSection —
+    // the literal-ARGB private table violated the M5.4 discipline and ignored the theme).
+    val palette = usageChartPalette()
+
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         SectionTitle(stringResource(R.string.usage_plan_section), tag = "usage_plan_section")
 
@@ -74,7 +78,7 @@ internal fun PlanUsageSection(port: UsagePort, range: String) {
                     if (value > 0f) {
                         val bandHeight = (value / maxTotal) * size.height
                         drawRoundRect(
-                            color = chartColor(bandIndex),
+                            color = palette[bandIndex % palette.size],
                             topLeft = Offset(dayIndex * slot + (slot - barWidth) / 2f, yBottom - bandHeight),
                             size = Size(barWidth, bandHeight),
                             cornerRadius = CornerRadius(4f, 4f),
@@ -115,7 +119,7 @@ internal fun PlanUsageSection(port: UsagePort, range: String) {
                         Modifier
                             .size(8.dp)
                             .clip(CircleShape)
-                            .background(chartColor(index)),
+                            .background(palette[index % palette.size]),
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
@@ -129,10 +133,15 @@ internal fun PlanUsageSection(port: UsagePort, range: String) {
     }
 }
 
-/** Stable per-band palette (the appUsageChartPalette idea — one accent + hues). */
-private fun chartColor(index: Int): androidx.compose.ui.graphics.Color = when (index % 4) {
-    0 -> androidx.compose.ui.graphics.Color(0xFF7C9CFF)
-    1 -> androidx.compose.ui.graphics.Color(0xFF5BC8AF)
-    2 -> androidx.compose.ui.graphics.Color(0xFFE2B45A)
-    else -> androidx.compose.ui.graphics.Color(0xFFB48CE0)
-}
+/**
+ * VC61-S-12: THE chart palette — theme roles in a fixed order, shared with
+ * UsageScreen's ModelPieSection so two charts of the same data family never carry two
+ * palettes. Token-driven: AA-checked per theme, no literal ARGB (M5.4).
+ */
+@Composable
+internal fun usageChartPalette(): List<androidx.compose.ui.graphics.Color> = listOf(
+    MaterialTheme.colorScheme.primary,
+    MaterialTheme.colorScheme.secondary,
+    com.zcode.android.core.ui.theme.LocalZCodeColors.current.accent,
+    MaterialTheme.colorScheme.tertiary,
+)
